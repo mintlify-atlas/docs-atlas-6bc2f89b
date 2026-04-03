@@ -1,0 +1,88 @@
+---
+title: "Introduction"
+description: "Apache HertzBeat is an AI-powered, agentless open source real-time observability platform. Unify metrics, logs, alerting, and notifications — no agents required."
+---
+
+Apache HertzBeat is a next-generation observability system that brings metrics collection, log ingestion, alerting, and notification dispatch together in a single self-hosted platform. It requires no agents on monitored hosts: a central Manager and one or more Collectors handle all data gathering remotely using standard protocols.
+
+## Why HertzBeat?
+
+Most observability stacks require you to install and maintain agents on every host you monitor. HertzBeat takes a different approach. Collectors connect to your infrastructure over HTTP, SSH, SNMP, JDBC, JMX, Prometheus, and 20+ other protocols — gathering metrics and logs without touching the monitored system.
+
+Monitoring types are defined as YAML templates, so you can add support for a new service by writing a configuration file rather than deploying code. HertzBeat ships with 140+ ready-to-use templates and lets you import community templates from the template marketplace.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="Agentless monitoring" icon="shield-halved">
+    Collect metrics from any host over HTTP, SSH, SNMP, JDBC, JMX, Prometheus, and more — no software installed on monitored systems.
+  </Card>
+  <Card title="140+ built-in templates" icon="file-code">
+    Monitor websites, databases, operating systems, middleware, cloud-native infrastructure, and network devices out of the box.
+  </Card>
+  <Card title="Unified observability" icon="layer-group">
+    Metrics collection, log ingestion via OTLP, real-time and periodic alerting, and multi-channel notification — all in one platform.
+  </Card>
+  <Card title="AI-powered" icon="brain">
+    Built-in AI chat for querying observability data, SOP automation for incident runbooks, and an MCP Server for LLM tool integration.
+  </Card>
+  <Card title="Prometheus-compatible" icon="circle-check">
+    Scrape Prometheus exporters directly and expose collected metrics in the Prometheus format via the `/actuator/prometheus` endpoint.
+  </Card>
+  <Card title="Status pages" icon="globe">
+    Build public or internal status pages to communicate real-time service health to your users — no third-party service required.
+  </Card>
+  <Card title="Distributed collector clusters" icon="network-wired">
+    Scale horizontally by adding collector nodes. Run collectors in isolated networks or at the edge with cloud-edge collaboration.
+  </Card>
+  <Card title="Plugin system" icon="puzzle-piece">
+    Extend HertzBeat with custom data processing logic and alerting integrations using the built-in plugin framework.
+  </Card>
+</CardGroup>
+
+## Supported monitoring types
+
+HertzBeat groups its 140+ monitoring templates into the following categories.
+
+| Category | Examples |
+|---|---|
+| **Web & APIs** | HTTP endpoints, HTTPS, SSL certificates, DNS, port availability, Ping, FTP, SMTP, POP3, NTP, Nginx, sitemap |
+| **Databases** | MySQL, PostgreSQL, MariaDB, Redis, MongoDB, Elasticsearch, ClickHouse, Oracle, SQL Server, DM, OpenGauss, IoTDB, Doris, NebulaGraph, Memcached |
+| **Operating systems** | Linux, Ubuntu, CentOS, Debian, Windows, Red Hat, AlmaLinux, Rocky Linux, FreeBSD, OpenSUSE, EulerOS, Fedora CoreOS |
+| **Middleware** | Kafka, RabbitMQ, Zookeeper, Tomcat, Nacos, ActiveMQ, EMQX MQTT, Flink, Spark, Hadoop, Hive, AirFlow, Spring Boot, Spring Gateway |
+| **Cloud-native** | Kubernetes, Docker |
+| **Network devices** | Cisco, Huawei, HPE, TP-Link, and H3C switches via SNMP |
+
+## Notification channels
+
+When an alert fires, HertzBeat dispatches notifications to the channels you configure. Supported channels:
+
+- **Email** — direct SMTP delivery
+- **Slack** — incoming webhook
+- **Discord** — channel webhook
+- **Telegram** — bot API
+- **DingTalk** — group robot webhook
+- **WeChat Work** — group robot or app message
+- **FeiShu (Lark)** — robot or app message
+- **SMS** — via Tencent Cloud, Alibaba Cloud, UniSMS, AWS SNS, Twilio, or SmsLocal
+- **Webhook** — generic HTTP POST to any endpoint
+- **ServerChan** — push to WeChat via FTQQ
+- **Gotify** — self-hosted push notifications
+- **Huawei Cloud SMN** — Huawei Cloud Simple Message Notification
+
+## Navigate the docs
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Deploy HertzBeat with Docker and monitor your first service in minutes.
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/architecture">
+    Learn how the Manager, Collector, Alerter, and Warehouse components work together.
+  </Card>
+  <Card title="Monitoring" icon="gauge" href="/monitoring/overview">
+    Browse monitoring types and learn how to add monitors and create custom templates.
+  </Card>
+  <Card title="Alerting" icon="bell" href="/alerting/alert-rules">
+    Set up real-time and periodic alert rules with grouping, silencing, and inhibition.
+  </Card>
+</CardGroup>

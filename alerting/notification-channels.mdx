@@ -1,0 +1,403 @@
+---
+title: "Notification Channels"
+description: "Configure receivers and notification rules to route HertzBeat alerts to email, chat platforms, webhooks, and push services."
+---
+
+HertzBeat routes alert notifications through a two-layer model:
+
+1. **Receivers** (`NoticeReceiver`) — a configured endpoint for a specific channel, such as an email address or a webhook URL.
+2. **Notification rules** (`NoticeRule`) — routing policies that match alerts by label and time window, then forward them to one or more receivers using a message template.
+
+## Supported channels
+
+| Type code | Channel |
+|-----------|---------|
+| `0` | SMS (configurable: Tencent Cloud, Alibaba Cloud, AWS SNS, Twilio, UniSMS, SmsLocal) |
+| `1` | Email (SMTP) |
+| `2` | Webhook (custom HTTP) |
+| `3` | WeChat Official Account |
+| `4` | WeCom Robot (Enterprise WeChat webhook) |
+| `5` | DingTalk Robot |
+| `6` | FeiShu (Lark) Robot |
+| `7` | Telegram Bot |
+| `8` | Slack Incoming Webhook |
+| `9` | Discord Bot |
+| `10` | WeCom App message |
+| `11` | Huawei Cloud SMN |
+| `12` | ServerChan |
+| `13` | Gotify |
+| `14` | FeiShu App message |
+
+---
+
+## Configuring a receiver
+
+<Steps>
+  <Step title="Open receivers">
+    In the dashboard, navigate to **Alerting → Notification Channels** and click **Add Receiver**.
+  </Step>
+  <Step title="Set a name">
+    Enter a descriptive name (e.g., `platform-team-slack`). This name is referenced in notification rules.
+  </Step>
+  <Step title="Select the channel type">
+    Choose the channel type from the dropdown. The form adjusts to show only the fields required for that channel.
+  </Step>
+  <Step title="Fill in channel-specific credentials">
+    Enter the credentials shown for your chosen channel. See the tabs below for per-channel details.
+  </Step>
+  <Step title="Send a test message">
+    Click **Test** to send a test notification. HertzBeat calls `POST /api/notice/receiver/send-test-msg` and confirms delivery. Fix any configuration errors before saving.
+  </Step>
+  <Step title="Save">
+    Click **Save**. The receiver is now available for use in notification rules.
+  </Step>
+</Steps>
+
+---
+
+## Channel configuration reference
+
+<Tabs>
+  <Tab title="Email">
+    Email notifications are sent via SMTP. Configure the server under **System Settings → Mail Server** before creating email receivers.
+
+    **Required SMTP settings**
+
+    | Setting | Description |
+    |---------|-------------|
+    | `emailHost` | SMTP server hostname (e.g., `smtp.gmail.com`). |
+    | `emailPort` | SMTP port (e.g., `465` for SSL, `587` for STARTTLS). |
+    | `emailUsername` | Sender address and SMTP login. |
+    | `emailPassword` | SMTP account password or app password. |
+    | `emailSsl` | Enable SSL/TLS. |
+    | `emailStarttls` | Enable STARTTLS (mutually exclusive with SSL). |
+
+    **Receiver field**
+
+    | Field | Description |
+    |-------|-------------|
+    | `email` | Recipient email address (e.g., `ops@example.com`). |
+
+    ```json
+    {
+      "name": "ops-email",
+      "type": 1,
+      "email": "ops@example.com"
+    }
+    ```
+  </Tab>
+  <Tab title="DingTalk">
+    HertzBeat sends markdown-formatted messages to a DingTalk group robot.
+
+    **Receiver fields**
+
+    | Field | Description |
+    |-------|-------------|
+    | `accessToken` | The robot's access token from the DingTalk robot configuration page. |
+    | `appSecret` | Optional signing secret for request signature verification. When provided, HertzBeat computes an HMAC-SHA256 signature and appends `timestamp` and `sign` query parameters. |
+    | `phone` | Comma-separated phone numbers to `@mention` in the message. |
+    | `tgUserId` | Comma-separated DingTalk user IDs to `@mention`. |
+
+    ```json
+    {
+      "name": "dingtalk-platform",
+      "type": 5,
+      "accessToken": "your-access-token",
+      "appSecret": "your-signing-secret"
+    }
+    ```
+  </Tab>
+  <Tab title="WeCom">
+    Two WeCom (Enterprise WeChat) modes are supported.
+
+    **WeCom Robot (type `4`)** — sends to a group chat robot webhook.
+
+    | Field | Description |
+    |-------|-------------|
+    | `wechatId` | WeCom robot webhook key. |
+
+    **WeCom App (type `10`)** — sends via an internal application to users, departments, or tags.
+
+    | Field | Description |
+    |-------|-------------|
+    | `corpId` | Enterprise (corp) ID, e.g. `ww1a603432123d0dc1`. |
+    | `agentId` | Application agent ID, e.g. `1000001`. |
+    | `appSecret` | Application secret. |
+    | `userId` | User ID(s) to send to (semicolon-separated). |
+    | `partyId` | Department ID(s) to send to. |
+    | `tagId` | Tag ID(s) to send to. |
+
+    ```json
+    {
+      "name": "wecom-app-platform",
+      "type": 10,
+      "corpId": "ww1a603432123d0dc1",
+      "agentId": 1000001,
+      "appSecret": "your-app-secret",
+      "userId": "zhangsan;lisi"
+    }
+    ```
+  </Tab>
+  <Tab title="FeiShu (Lark)">
+    Two FeiShu modes are supported.
+
+    **FeiShu Robot (type `6`)** — sends to a group chat robot.
+
+    | Field | Description |
+    |-------|-------------|
+    | `accessToken` | FeiShu robot webhook token. |
+
+    **FeiShu App (type `14`)** — sends via a custom Lark application.
+
+    | Field | Description |
+    |-------|-------------|
+    | `appId` | Lark application App ID. |
+    | `appSecret` | Lark application App Secret (stored in `appSecret` field). |
+    | `larkReceiveType` | Receive type: `0` = user, `1` = chat, `2` = department, `3` = all. |
+    | `chatId` | Chat ID when `larkReceiveType` is `1`. |
+    | `userId` | User ID when `larkReceiveType` is `0`. |
+
+    ```json
+    {
+      "name": "feishu-alerts",
+      "type": 14,
+      "appId": "cli_xxxxxxxxxxxxxx",
+      "appSecret": "your-app-secret",
+      "larkReceiveType": 1,
+      "chatId": "oc_xxxxxxxxxxxxxxxx"
+    }
+    ```
+  </Tab>
+  <Tab title="Slack">
+    **Slack Incoming Webhook (type `8`)**
+
+    | Field | Description |
+    |-------|-------------|
+    | `slackWebHookUrl` | Slack incoming webhook URL, e.g. `https://hooks.slack.com/services/T00/B00/xxxx`. |
+
+    ```json
+    {
+      "name": "slack-infra",
+      "type": 8,
+      "slackWebHookUrl": "https://hooks.slack.com/services/T00/B00/xxxx"
+    }
+    ```
+  </Tab>
+  <Tab title="Telegram">
+    HertzBeat uses the Telegram Bot API (`sendMessage`) to post alerts.
+
+    | Field | Description |
+    |-------|-------------|
+    | `tgBotToken` | Bot token in the format `<bot_id>:<token_string>`, e.g. `110201543:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw`. |
+    | `tgUserId` | Chat ID to send messages to. Obtain it from `@userinfobot` or by reading bot updates. |
+    | `tgMessageThreadId` | Optional thread ID for forum-style supergroups. |
+
+    ```json
+    {
+      "name": "telegram-oncall",
+      "type": 7,
+      "tgBotToken": "110201543:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw",
+      "tgUserId": "779294123"
+    }
+    ```
+  </Tab>
+  <Tab title="Discord">
+    HertzBeat posts alerts to a Discord channel using a bot token.
+
+    | Field | Description |
+    |-------|-------------|
+    | `discordChannelId` | The ID of the target Discord channel (e.g., `1065303416030642266`). Enable Developer Mode in Discord to copy channel IDs. |
+    | `discordBotToken` | Bot token from the Discord Developer Portal. |
+
+    ```json
+    {
+      "name": "discord-alerts",
+      "type": 9,
+      "discordChannelId": "1065303416030642266",
+      "discordBotToken": "MTA2NTMwMzU0ODY4Mzg4MjUzNw.xxxxx.xxxxxxx"
+    }
+    ```
+  </Tab>
+  <Tab title="Webhook">
+    HertzBeat sends an HTTP POST request with a JSON body rendered from the notification template.
+
+    | Field | Description |
+    |-------|-------------|
+    | `hookUrl` | Target URL, e.g. `https://your-system.example.com/hooks/alerts`. |
+    | `hookAuthType` | Authorization type: `None`, `Basic`, or `Bearer`. |
+    | `hookAuthToken` | Credential for `Basic` (Base64-encoded `user:password`) or `Bearer` (token string). |
+
+    The request body is the rendered template content with `Content-Type: application/json`.
+
+    ```json
+    {
+      "name": "pagerduty-webhook",
+      "type": 2,
+      "hookUrl": "https://events.pagerduty.com/v2/enqueue",
+      "hookAuthType": "Bearer",
+      "hookAuthToken": "your-pd-integration-key"
+    }
+    ```
+  </Tab>
+  <Tab title="SMS">
+    SMS delivery supports multiple providers configured in **Settings → SMS Settings**. Supported providers: Tencent Cloud, Alibaba Cloud, AWS SNS, Twilio, UniSMS, and SmsLocal.
+
+    The SMS receiver only requires the recipient phone number. The provider credentials are configured globally in SMS Settings, not per-receiver.
+
+    | Field | Description |
+    |-------|-------------|
+    | `phone` | Recipient phone number (e.g., `+18923435643`). |
+
+    ```json
+    {
+      "name": "sms-oncall",
+      "type": 0,
+      "phone": "+18923435643"
+    }
+    ```
+  </Tab>
+  <Tab title="Gotify">
+    Gotify is a self-hosted push notification server. HertzBeat sends markdown-formatted messages.
+
+    | Field | Description |
+    |-------|-------------|
+    | `gotifyToken` | Application token from your Gotify server (e.g., `A845h__ZMqDxZlO`). |
+
+    The Gotify server URL is configured globally in HertzBeat's alerter properties (`alerterProperties.gotifyWebhookUrl`).
+
+    ```json
+    {
+      "name": "gotify-self-hosted",
+      "type": 13,
+      "gotifyToken": "A845h__ZMqDxZlO"
+    }
+    ```
+  </Tab>
+  <Tab title="ServerChan">
+    ServerChan provides push notifications to WeChat via a personal API token.
+
+    | Field | Description |
+    |-------|-------------|
+    | `serverChanToken` | ServerChan send key (e.g., `SCT193569TSNm6xIabdjqeZPtOGOWcvU1e`). |
+
+    ```json
+    {
+      "name": "serverchan-personal",
+      "type": 12,
+      "serverChanToken": "SCT193569TSNm6xIabdjqeZPtOGOWcvU1e"
+    }
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Notification rules
+
+A notification rule (`NoticeRule`) determines which alerts are forwarded to which receivers and during what time windows.
+
+### Notification rule fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Rule name, max 100 characters. |
+| `receiverId` | list of longs | IDs of the receivers that this rule routes to. |
+| `receiverName` | list of strings | Names of the receivers (used for display). |
+| `templateId` | long | ID of the `NoticeTemplate` used to format the message. |
+| `templateName` | string | Name of the template (used for display). |
+| `enable` | boolean | Whether this rule is active. Defaults to `true`. |
+| `filterAll` | boolean | When `true`, the rule matches all alerts. When `false`, only alerts whose labels match the `labels` map are forwarded. |
+| `labels` | map | Label key-value matchers. An alert must carry all specified labels with exact values to match. |
+| `days` | list of bytes | Days of the week on which this rule sends notifications. `1`–`7` (Mon–Sun). Empty means every day. |
+| `periodStart` | ZonedDateTime | Time-of-day start for the notification window (e.g., `08:00:00`). |
+| `periodEnd` | ZonedDateTime | Time-of-day end for the notification window (e.g., `22:00:00`). |
+
+### Creating a notification rule
+
+<Steps>
+  <Step title="Navigate to notification rules">
+    Go to **Alerting → Notification Rules** and click **Add Rule**.
+  </Step>
+  <Step title="Name the rule">
+    Enter a descriptive name such as `critical-alerts-to-pagerduty`.
+  </Step>
+  <Step title="Select receivers">
+    Choose one or more previously configured receivers from the **Receivers** list.
+  </Step>
+  <Step title="Set match conditions">
+    - To forward all alerts, leave **Filter All** enabled.
+    - To route only specific alerts, disable **Filter All** and add label matchers. For example, add `priority: critical` to route only critical-severity alerts.
+  </Step>
+  <Step title="Optionally restrict to a time window">
+    Set **Period Start** and **Period End** and select the applicable **Days** to limit notifications to business hours or on-call shifts.
+  </Step>
+  <Step title="Choose a template">
+    Select a **Notice Template** to format the message. If no custom template is selected, the preset template for the receiver's channel type is used.
+  </Step>
+  <Step title="Enable and save">
+    Toggle **Enable** on and click **Save**.
+  </Step>
+</Steps>
+
+---
+
+## Notice templates
+
+Templates (`NoticeTemplate`) control the message body sent to each channel. They are associated with a channel type (`type` byte) and use a template language with variable substitution.
+
+### Template variables
+
+| Variable | Description |
+|----------|-------------|
+| `${title}` | Alert notification title. |
+| `${target}` | Alert target identifier. |
+| `${monitorId}` | Monitor ID (if available). |
+| `${monitorName}` | Monitor name (if available). |
+| `${monitorHost}` | Monitor host (if available). |
+| `${priority}` | Alert severity label. |
+| `${triggerTime}` | Time the alert triggered. |
+| `${content}` | Alert content/description. |
+
+Templates also support FreeMarker conditional directives such as `<#if (monitorId??)>…</#if>` to conditionally include fields.
+
+### Example template
+
+```text
+[${title}]
+Target: ${target}
+<#if (monitorId??)>Monitor ID: ${monitorId}</#if>
+<#if (monitorName??)>Monitor: ${monitorName}</#if>
+Priority: ${priority}
+Triggered at: ${triggerTime}
+Details: ${content}
+```
+
+### Template API
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/notice/template` | Create a template. |
+| `PUT` | `/api/notice/template` | Update a template. |
+| `GET` | `/api/notice/template/{id}` | Get a template by ID. |
+| `DELETE` | `/api/notice/template/{id}` | Delete a template. |
+| `GET` | `/api/notice/templates` | List templates with pagination. |
+| `GET` | `/api/notice/templates/all` | List all templates. |
+
+---
+
+## Receiver and rule API
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/notice/receiver` | Create a receiver. |
+| `PUT` | `/api/notice/receiver` | Update a receiver. |
+| `DELETE` | `/api/notice/receiver/{id}` | Delete a receiver. |
+| `GET` | `/api/notice/receiver/{id}` | Get a receiver by ID. |
+| `GET` | `/api/notice/receivers` | List receivers with pagination. |
+| `GET` | `/api/notice/receivers/all` | List all receivers. |
+| `POST` | `/api/notice/receiver/send-test-msg` | Send a test message to a receiver. |
+| `POST` | `/api/notice/rule` | Create a notification rule. |
+| `PUT` | `/api/notice/rule` | Update a notification rule. |
+| `DELETE` | `/api/notice/rule/{id}` | Delete a notification rule. |
+| `GET` | `/api/notice/rule/{id}` | Get a rule by ID. |
+| `GET` | `/api/notice/rules` | List rules with pagination. |

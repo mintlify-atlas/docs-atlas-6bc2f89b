@@ -1,0 +1,132 @@
+---
+title: "Collector Cluster"
+description: "Scale Apache HertzBeat horizontally with additional collector nodes, or deploy collectors close to isolated networks for cloud-edge monitoring."
+---
+
+By default, HertzBeat runs with a single built-in collector. You can deploy additional collector nodes to:
+
+- **Scale horizontally**: distribute the monitoring workload across multiple machines.
+- **Monitor isolated networks**: place a collector inside a network segment that the HertzBeat manager cannot reach directly (cloud-edge collaboration).
+- **Improve resilience**: continue collecting metrics even if one collector node becomes unavailable.
+
+## Collector modes
+
+Each collector runs in one of two modes, controlled by the `MODE` environment variable:
+
+| Mode | Use case |
+|------|----------|
+| `public` | Standard cluster mode. The collector connects to the manager and participates in the shared workload. |
+| `private` | Cloud-edge mode. The collector handles only the monitoring tasks assigned to it, operating independently from the main cluster. |
+
+## Deploy a collector with Docker
+
+<Steps>
+  <Step title="Start the collector container">
+    Run `apache/hertzbeat-collector` and point it at your HertzBeat manager:
+
+    ```shell
+    docker run -d \
+      -e IDENTITY=custom-collector-name \
+      -e MODE=public \
+      -e MANAGER_HOST=127.0.0.1 \
+      -e MANAGER_PORT=1158 \
+      --name hertzbeat-collector \
+      apache/hertzbeat-collector
+    ```
+
+    Replace `127.0.0.1` with the actual IP or hostname of your HertzBeat manager, and choose a unique value for `IDENTITY`.
+  </Step>
+
+  <Step title="Verify registration">
+    Open the HertzBeat dashboard at [http://localhost:1157](http://localhost:1157), navigate to the collector management view, and confirm the new collector appears in the list.
+  </Step>
+</Steps>
+
+### Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `IDENTITY` | _(empty)_ | Unique name for this collector instance. Must be unique across all collectors. |
+| `MODE` | `public` | Running mode: `public` (cluster) or `private` (cloud-edge). |
+| `MANAGER_HOST` | `127.0.0.1` | IP address or hostname of the HertzBeat manager. |
+| `MANAGER_PORT` | `1158` | TCP port the manager listens on for collector connections. |
+
+## Deploy a collector from the binary package
+
+<Steps>
+  <Step title="Download the collector package">
+    Download one of the following packages from the [HertzBeat downloads page](https://hertzbeat.apache.org/docs/download) and transfer it to the target machine:
+
+    - `apache-hertzbeat-collector-xx-bin.tar.gz` — JVM-based collector, runs on any platform with Java 17+.
+    - `apache-hertzbeat-collector-native-xx-linux-amd64-bin.tar.gz` — native binary for Linux x86-64.
+    - `apache-hertzbeat-collector-native-xx-linux-arm64-bin.tar.gz` — native binary for Linux ARM64.
+    - `apache-hertzbeat-collector-native-xx-macos-amd64-bin.tar.gz` — native binary for macOS x86-64.
+    - `apache-hertzbeat-collector-native-xx-windows-amd64-bin.zip` — native binary for Windows x86-64.
+  </Step>
+
+  <Step title="Extract the archive">
+    <Tabs>
+      <Tab title="Linux / macOS">
+        ```shell
+        tar -zxvf apache-hertzbeat-collector-xx-bin.tar.gz
+        cd apache-hertzbeat-collector-xx-bin
+        ```
+      </Tab>
+      <Tab title="Windows">
+        Extract the `.zip` archive with your preferred tool, then open a command prompt in the extracted directory.
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Configure the collector">
+    Open `hertzbeat-collector/config/application.yml` and set your collector's identity, mode, and manager address:
+
+    ```yaml
+    collector:
+      dispatch:
+        entrance:
+          netty:
+            enabled: true
+            identity: ${IDENTITY:}
+            mode: ${MODE:public}
+            manager-host: ${MANAGER_HOST:127.0.0.1}
+            manager-port: ${MANAGER_PORT:1158}
+    ```
+
+    You can either edit the values directly in the file or supply them as environment variables when starting the process.
+
+    <Note>
+      MySQL, MariaDB, OceanBase, and TiDB SQL query metrics work on the native collector without a JDBC driver. If you place `mysql-connector-j` in `ext-lib`, the collector will prefer JDBC after restart. Oracle and DB2 require their JDBC driver jars in `ext-lib` and must use the JVM collector package.
+    </Note>
+  </Step>
+
+  <Step title="Start the collector">
+    <Tabs>
+      <Tab title="Linux / macOS (JVM or native)">
+        ```shell
+        ./bin/startup.sh
+        ```
+      </Tab>
+      <Tab title="Windows (JVM)">
+        ```bat
+        bin\startup.bat
+        ```
+      </Tab>
+      <Tab title="Windows (native)">
+        ```bat
+        bin\\startup.bat
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Verify registration">
+    Open the HertzBeat dashboard, navigate to the collector management view, and confirm the collector appears with the identity you configured.
+  </Step>
+</Steps>
+
+## Deploying on Kubernetes
+
+When running on Kubernetes, additional collectors can be deployed as separate pods. Set the collector's `MANAGER_HOST` to the HertzBeat manager service name within the cluster.
+
+See [Deploy on Kubernetes](/deployment/kubernetes) for Helm chart configuration that manages collector replicas alongside the manager.

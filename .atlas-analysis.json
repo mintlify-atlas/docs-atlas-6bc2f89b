@@ -1,0 +1,126 @@
+{
+  "projectType": "saas",
+  "projectName": "Apache HertzBeat",
+  "projectDescription": "An AI-powered, agentless open source real-time observability platform that unifies metrics collection, log aggregation, alerting, and notification distribution in a single self-hosted system.",
+  "theme": "aspen",
+  "primaryColor": "#b424cc",
+  "lightColor": "#cf74df",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/docker",
+              "deployment/package",
+              "deployment/docker-compose",
+              "deployment/kubernetes",
+              "deployment/collector-cluster"
+            ]
+          },
+          {
+            "group": "Monitoring",
+            "pages": [
+              "monitoring/overview",
+              "monitoring/add-monitor",
+              "monitoring/monitor-templates",
+              "monitoring/protocols",
+              "monitoring/status-page"
+            ]
+          },
+          {
+            "group": "Alerting & Notifications",
+            "pages": [
+              "alerting/alert-rules",
+              "alerting/grouping-silencing",
+              "alerting/notification-channels",
+              "alerting/integrations"
+            ]
+          },
+          {
+            "group": "AI Features",
+            "pages": [
+              "ai/overview",
+              "ai/mcp-server",
+              "ai/sop-automation"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Developer Guide",
+        "groups": [
+          {
+            "group": "Custom Monitoring",
+            "pages": [
+              "developer/custom-template",
+              "developer/custom-protocol",
+              "developer/template-marketplace"
+            ]
+          },
+          {
+            "group": "Plugin System",
+            "pages": [
+              "developer/plugin-overview",
+              "developer/plugin-development"
+            ]
+          },
+          {
+            "group": "Data Storage",
+            "pages": [
+              "developer/storage-overview",
+              "developer/storage-tsdb"
+            ]
+          },
+          {
+            "group": "Contributing",
+            "pages": [
+              "developer/contributing",
+              "developer/api-reference"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Agentless monitoring supporting 140+ built-in monitoring templates across web services, databases, OS, middleware, cloud-native, and network devices",
+    "Unified metrics and logs collection via HTTP, JMX, SSH, SNMP, JDBC, Prometheus, OTLP, and 30+ other protocols",
+    "Flexible alerting with real-time and periodic threshold rules, grouping, convergence, silence, and suppression",
+    "Multi-channel alert notification via Email, DingTalk, WeChat, Slack, Discord, Telegram, SMS, Webhook, and more",
+    "AI-powered chat and automated incident runbooks (SOP) with MCP Server integration",
+    "Built-in status page builder for communicating service health to end users",
+    "Horizontal scaling with multi-collector clusters and cloud-edge collaboration",
+    "Prometheus-compatible metrics pipeline with support for VictoriaMetrics, IoTDB, TDengine, GreptimeDB, and DuckDB storage",
+    "Grafana integration for advanced visualization",
+    "Plugin system for extending functionality with custom data processing and alerting logic"
+  ],
+  "publicApiSurface": [
+    "REST API: /api/monitors — CRUD for monitor instances",
+    "REST API: /api/alert/defines — alert rule management",
+    "REST API: /api/alert/notices — notification channel configuration",
+    "REST API: /api/apps — monitoring template (app) definitions",
+    "REST API: /api/metrics — real-time metrics query",
+    "REST API: /api/status/page — status page management",
+    "REST API: /api/ai/chat — AI chat completions (streaming SSE)",
+    "REST API: /api/mcp — MCP Server endpoint (streamable HTTP)",
+    "REST API: /api/collector — collector cluster management",
+    "REST API: /api/plugins — plugin management",
+    "REST API: /api/bulletin — bulletin board alerts",
+    "Monitoring Template YML: define custom apps with protocol, metrics, and collection config",
+    "Plugin Interface: AbstractPlugin for custom data processing and alerting extensions",
+    "Push API: /api/push — push-mode metrics ingestion",
+    "OTLP endpoint for log ingestion via OpenTelemetry protocol"
+  ]
+}

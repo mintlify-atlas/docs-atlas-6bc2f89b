@@ -1,0 +1,243 @@
+---
+title: 'SOP Automation'
+description: 'Define YAML runbooks that HertzBeat executes automatically using an AI-driven step engine — collecting monitoring data, calling tools, and generating reports.'
+---
+
+Standard Operating Procedure (SOP) automation lets you encode repeatable diagnostic and remediation workflows as YAML files. When a skill is triggered — manually via the API, by the AI during a chat session, or on a cron schedule — the SOP engine runs each step in order, passing results between steps through a shared context, and returns a structured result.
+
+The AI is involved at two points: the `llm` step type passes a prompt (with live data interpolated from earlier steps) to the configured LLM and stores its response, and the AI chat assistant can invoke any registered skill as a tool during a conversation.
+
+## How the engine works
+
+Skills are YAML files loaded from `classpath:skills/*.yml` at startup by `SopYamlLoader`. Each file maps to a `SopDefinition` which contains:
+
+- **`name`** — unique identifier used to invoke the skill
+- **`description`** — shown to users and used by the AI for skill discovery
+- **`version`** — for tracking changes
+- **`parameters`** — typed input parameters with optional default values
+- **`steps`** — ordered list of steps to execute
+- **`output`** — controls the result format (`report`, `simple`, `data`, `action`) and output language
+
+When a skill executes, `SopEngineImpl` iterates the steps, calls the appropriate executor (`ToolExecutor` or `LlmExecutor`), stores each result under the step's `id` in a shared context map, and makes it available to later steps via `${stepId}` placeholder substitution.
+
+### Step types
+
+| Type | Executor | What it does |
+|------|----------|-------------|
+| `tool` | `ToolExecutor` | Invokes a registered HertzBeat tool by name (e.g., `query_monitors`, `get_warehouse_status`) with resolved arguments |
+| `llm` | `LlmExecutor` | Renders a prompt template against the context and calls the configured LLM, returning the text response |
+
+`ToolExecutor` resolves `${variable}` placeholders in `args` from the current context before calling the tool. `LlmExecutor` does the same for the `prompt` field, appending a language instruction based on the skill's output configuration.
+
+### Execution modes
+
+| Mode | Endpoint | Use case |
+|------|----------|----------|
+| Streaming (SSE) | `POST /api/ai/sop/execute/{skillName}` | Real-time progress updates in the dashboard UI |
+| Synchronous | `POST /api/ai/sop/execute/{skillName}/sync` | Programmatic access, returns a structured `SopResult` JSON object |
+| AI format | `POST /api/ai/sop/execute/{skillName}/ai` | Called by the AI chat assistant; returns a plain-text summary |
+
+## Built-in skills
+
+HertzBeat ships two example skills:
+
+### `daily_inspection`
+
+Collects monitor status and storage system health, then uses the LLM to generate a markdown daily operations report.
+
+Steps:
+1. `get_monitor_summary` (tool) — queries all monitors with statistics
+2. `get_storage_status` (tool) — checks the metrics warehouse status
+3. `generate_report` (llm) — produces an overall health summary, critical issues, and recommendations
+
+### `mysql_slow_query_diagnosis`
+
+Requires a `monitorId` parameter. Collects slow query statistics, the current process list, lock wait information, and global slow query status from the target MySQL monitor, then generates a DBA-style diagnosis report.
+
+Steps:
+1. `get_slow_queries` (tool) — top slow queries by average execution time
+2. `get_process_list` (tool) — active queries in the process list
+3. `get_lock_waits` (tool) — current lock contention
+4. `get_slow_status` (tool) — server-level slow query counters
+5. `generate_diagnosis` (llm) — analysis with index recommendations and urgent actions
+
+## Writing a skill
+
+A skill file is a YAML document placed in `hertzbeat-ai/src/main/resources/skills/`. It is loaded automatically at startup — no code changes required.
+
+### Skill YAML structure
+
+```yaml
+name: my_skill
+description: "What this skill does — shown in skill lists and used by the AI for discovery"
+version: "1.0"
+
+output:
+  type: report        # report | simple | data | action
+  format: markdown    # markdown | json | text
+  language: en        # en | zh (defaults to system locale if omitted)
+  contentStep: final_step  # which step's output becomes the main content
+
+parameters:
+  - name: monitorId
+    type: long
+    description: "ID of the monitor to inspect"
+    required: true
+  - name: timeRange
+    type: string
+    description: "History window, e.g. 1h, 6h, 24h"
+    required: false
+    defaultValue: "1h"
+
+steps:
+  - id: fetch_metrics
+    type: tool
+    tool: get_realtime_metrics
+    args:
+      monitorId: "${monitorId}"
+      metrics: "system"
+
+  - id: final_step
+    type: llm
+    prompt: |
+      You are an operations engineer. Review the following metrics data and summarize
+      the health of monitor ${monitorId}.
+
+      ## Metrics
+      ${fetch_metrics}
+
+      Respond in markdown with a brief health summary and any recommended actions.
+```
+
+### Output types
+
+| Type | Description |
+|------|-------------|
+| `report` | The `contentStep` output is returned as the main content. Suitable for markdown reports. |
+| `simple` | Indicates the SOP performed an action; no rich content is returned. |
+| `data` | Returns the full context map as structured data. |
+| `action` | Marks the result as pending confirmation before taking effect. |
+
+## SOP API reference
+
+### Skill management
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/ai/sop/skills` | List all registered skills with name, description, and version |
+| `GET` | `/api/ai/sop/skills/{skillName}` | Get the full `SopDefinition` for a specific skill |
+
+### Execution
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/ai/sop/execute/{skillName}` | Execute with streaming SSE output |
+| `POST` | `/api/ai/sop/execute/{skillName}/sync` | Execute synchronously, returns `SopResult` JSON |
+| `POST` | `/api/ai/sop/execute/{skillName}/ai` | Execute and return AI-friendly plain text |
+
+Pass input parameters as a JSON request body:
+
+```json
+{
+  "monitorId": 12345,
+  "timeRange": "6h"
+}
+```
+
+## Scheduled skills
+
+Any registered skill can be scheduled to run on a cron expression. The `SopScheduleExecutor` checks for due schedules every minute. When a schedule fires, it executes the skill synchronously and pushes the result as a `system_push` message into the associated chat conversation, so the result appears automatically in the chat history.
+
+### Schedule API
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/ai/schedule/skills` | List all available skills |
+| `GET` | `/api/ai/schedule/conversation/{conversationId}` | Get all schedules for a conversation |
+| `GET` | `/api/ai/schedule/{id}` | Get a schedule by ID |
+| `POST` | `/api/ai/schedule` | Create a new scheduled SOP task |
+| `PUT` | `/api/ai/schedule/{id}` | Update an existing schedule |
+| `DELETE` | `/api/ai/schedule/{id}` | Delete a schedule |
+| `PUT` | `/api/ai/schedule/{id}/toggle?enabled=true` | Enable or disable a schedule |
+
+### Creating a schedule
+
+```json
+{
+  "sopName": "daily_inspection",
+  "cronExpression": "0 0 8 * * *",
+  "description": "Daily inspection every morning at 08:00",
+  "conversationId": 12345,
+  "sopParams": "{}"
+}
+```
+
+The `cronExpression` uses Spring's six-digit cron format: `seconds minutes hours day-of-month month day-of-week`.
+
+<Note>
+  Scheduled skills push results into the conversation identified by `conversationId`. The conversation must exist before creating the schedule. Create one first via `POST /api/chat/conversations`.
+</Note>
+
+## Use cases
+
+<AccordionGroup>
+  <Accordion title="Daily operations inspection">
+    Schedule `daily_inspection` to run every morning. It queries all monitor statuses, checks storage health, and asks the LLM to produce a markdown report. The report is pushed into a dedicated "daily reports" conversation automatically.
+
+    ```json
+    {
+      "sopName": "daily_inspection",
+      "cronExpression": "0 0 8 * * MON-FRI",
+      "description": "Weekday morning health inspection"
+    }
+    ```
+  </Accordion>
+  <Accordion title="MySQL slow query diagnosis on demand">
+    When a DBA notices performance degradation, they trigger `mysql_slow_query_diagnosis` synchronously with the affected monitor's ID. The skill collects slow query logs, process list, and lock wait data in one pass, then asks the LLM to produce index recommendations and urgent actions.
+
+    ```shell
+    curl -X POST http://localhost:1157/api/ai/sop/execute/mysql_slow_query_diagnosis/sync \
+      -H "Content-Type: application/json" \
+      -d '{"monitorId": 42}'
+    ```
+  </Accordion>
+  <Accordion title="AI-initiated diagnostics during chat">
+    During a chat session, asking *"Run the daily inspection skill"* causes the AI to invoke `executeSkill("daily_inspection", "{}")` via `SkillTools`. The result is injected into the AI's response so the report appears inline in the conversation.
+  </Accordion>
+  <Accordion title="Custom disk monitoring skill">
+    Write a skill that uses `get_realtime_metrics` to fetch disk usage for a specific monitor, then prompts the LLM to assess whether thresholds are breached and recommend a cleanup plan. Schedule it to run every four hours.
+
+    ```yaml
+    name: disk_usage_check
+    description: "Check disk usage and recommend cleanup if usage is high"
+    version: "1.0"
+    output:
+      type: report
+      format: markdown
+      contentStep: analyze
+
+    parameters:
+      - name: monitorId
+        type: long
+        description: "Linux monitor ID to check"
+        required: true
+
+    steps:
+      - id: disk_data
+        type: tool
+        tool: get_realtime_metrics
+        args:
+          monitorId: "${monitorId}"
+          metrics: "disk"
+
+      - id: analyze
+        type: llm
+        prompt: |
+          Review the disk usage data below and assess whether any filesystem is
+          approaching capacity. If usage exceeds 80%, provide a prioritized cleanup plan.
+
+          ## Disk Data
+          ${disk_data}
+    ```
+  </Accordion>
+</AccordionGroup>

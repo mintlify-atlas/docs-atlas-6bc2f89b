@@ -1,0 +1,127 @@
+---
+title: "Deploy with Docker"
+description: "Run Apache HertzBeat as a single Docker container for the quickest path to a working observability platform."
+---
+
+## Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) 20.10 or later installed and running.
+
+## Quickstart
+
+<Steps>
+  <Step title="Pull and start the container">
+    Run the following command to start HertzBeat. Docker will pull the image automatically if it is not already present.
+
+    ```shell
+    docker run -d -p 1157:1157 -p 1158:1158 --name hertzbeat apache/hertzbeat
+    ```
+
+    | Port | Purpose |
+    |------|---------|
+    | `1157` | HTTP dashboard and REST API |
+    | `1158` | Collector communication (used by collector nodes to connect to the manager) |
+  </Step>
+
+  <Step title="Open the dashboard">
+    Navigate to [http://localhost:1157](http://localhost:1157) in your browser.
+
+    Log in with the default credentials:
+
+    | Field | Value |
+    |-------|-------|
+    | Username | `admin` |
+    | Password | `hertzbeat` |
+
+    <Warning>Change the default password immediately after your first login.</Warning>
+  </Step>
+</Steps>
+
+## Persistent data
+
+By default, all data (metrics history, configuration, alerts) is stored inside the container and will be lost when the container is removed. Mount a host directory to preserve data across container restarts and upgrades.
+
+```shell
+docker run -d \
+  -p 1157:1157 \
+  -p 1158:1158 \
+  -v $(pwd)/hertzbeat-data:/opt/hertzbeat/data \
+  -v $(pwd)/hertzbeat-logs:/opt/hertzbeat/logs \
+  --name hertzbeat \
+  apache/hertzbeat
+```
+
+To supply a custom configuration file, mount it over the default:
+
+```shell
+docker run -d \
+  -p 1157:1157 \
+  -p 1158:1158 \
+  -v $(pwd)/application.yml:/opt/hertzbeat/config/application.yml \
+  -v $(pwd)/hertzbeat-data:/opt/hertzbeat/data \
+  -v $(pwd)/hertzbeat-logs:/opt/hertzbeat/logs \
+  --name hertzbeat \
+  apache/hertzbeat
+```
+
+<Tip>
+  Download the default `application.yml` from the [HertzBeat repository](https://github.com/apache/hertzbeat/blob/master/script/application.yml) as a starting point.
+</Tip>
+
+## Environment variables
+
+You can pass configuration values as environment variables using `-e`:
+
+```shell
+docker run -d \
+  -p 1157:1157 \
+  -p 1158:1158 \
+  -e HERTZBEAT_COLLECTOR_MYSQL_QUERY_ENGINE=auto \
+  -e TZ=America/New_York \
+  --name hertzbeat \
+  apache/hertzbeat
+```
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TZ` | `Asia/Shanghai` | Container timezone |
+| `HERTZBEAT_COLLECTOR_MYSQL_QUERY_ENGINE` | `auto` | MySQL-compatible query engine mode: `auto`, `jdbc`, or `r2dbc` |
+| `LANG` | — | Locale setting, e.g. `en_US.UTF-8` |
+
+## Upgrading
+
+<Steps>
+  <Step title="Pull the new image">
+    ```shell
+    docker pull apache/hertzbeat
+    ```
+  </Step>
+
+  <Step title="Stop and remove the running container">
+    ```shell
+    docker stop hertzbeat
+    docker rm hertzbeat
+    ```
+
+    <Note>If you mounted a data volume in the original `docker run` command, your data is stored on the host and will not be affected.</Note>
+  </Step>
+
+  <Step title="Start a new container with the same options">
+    Re-run the same `docker run` command you used originally, including any volume mounts and environment variables.
+
+    ```shell
+    docker run -d \
+      -p 1157:1157 \
+      -p 1158:1158 \
+      -v $(pwd)/hertzbeat-data:/opt/hertzbeat/data \
+      -v $(pwd)/hertzbeat-logs:/opt/hertzbeat/logs \
+      --name hertzbeat \
+      apache/hertzbeat
+    ```
+  </Step>
+</Steps>
+
+## Next steps
+
+- To add external databases or a time-series store, see [Deploy with Docker Compose](/deployment/docker-compose).
+- To scale out with additional collector nodes, see [Collector Cluster](/deployment/collector-cluster).

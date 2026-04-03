@@ -1,0 +1,127 @@
+---
+title: "Plugin System Overview"
+description: "Extend HertzBeat's built-in behavior with custom Java plugins — add post-collection data processing, custom alert dispatch channels, and more without forking the codebase."
+---
+
+The HertzBeat plugin system lets you extend the platform's behavior by uploading a standard Java JAR file. Plugins are loaded at runtime and can be enabled or disabled through the dashboard without restarting HertzBeat.
+
+## What plugins can do
+
+HertzBeat exposes two plugin interfaces:
+
+| Interface | Invoked when | Typical use cases |
+|-----------|-------------|------------------|
+| `PostCollectPlugin` | After each metric collection cycle completes | Forward metrics to an external system, enrich collected data, apply custom transformations, write to a secondary data store |
+| `PostAlertPlugin` | After an alert group is generated | Send alerts to a custom channel (PagerDuty, custom webhook, proprietary ticketing system), filter or deduplicate alerts, trigger runbooks |
+
+Both interfaces receive structured data objects from HertzBeat's internal model. Plugins run in the same JVM as the HertzBeat manager process and have access to the full Java standard library.
+
+<Note>
+  HertzBeat also defines a lower-level `Plugin` interface (`void alert(GroupAlert alert)`) for simpler, parameter-free alert hooks. `PostAlertPlugin` extends this concept with support for user-configurable parameters passed at runtime.
+</Note>
+
+## Plugin lifecycle
+
+1. **Upload** — You upload a JAR file through the dashboard or the REST API. HertzBeat stores it and discovers which plugin interfaces it implements.
+2. **Loaded** — The JAR is loaded into the HertzBeat class loader. The plugin appears in the Plugins list with a disabled state by default.
+3. **Enabled** — You toggle the plugin on. HertzBeat begins invoking it at the appropriate lifecycle points.
+4. **Disabled** — You toggle the plugin off. Invocations stop immediately without requiring a restart.
+5. **Deleted** — You remove the plugin. The JAR is unloaded and deleted from storage.
+
+<Warning>
+  Plugins run in-process. A plugin that throws an uncaught exception or blocks indefinitely will affect metric collection and alerting for all monitors. Test your plugin thoroughly before enabling it in a production deployment.
+</Warning>
+
+## Plugin management API
+
+Plugin management is exposed at `/api/plugin`. All endpoints require authentication.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/plugin` | Upload a new plugin JAR (`multipart/form-data`) |
+| `GET` | `/api/plugin` | List all plugins with optional `search` filter and pagination |
+| `PUT` | `/api/plugin` | Update a plugin's enabled/disabled status |
+| `DELETE` | `/api/plugin` | Delete one or more plugins by ID |
+| `GET` | `/api/plugin/params/define` | Retrieve the parameter definitions declared by a plugin |
+| `POST` | `/api/plugin/params` | Save runtime parameter values for a plugin |
+
+**List plugins with pagination:**
+
+```http
+GET /api/plugin?search=alert&pageIndex=0&pageSize=8
+```
+
+**Enable or disable a plugin:**
+
+```http
+PUT /api/plugin
+Content-Type: application/json
+
+{
+  "id": 123456,
+  "enable": true
+}
+```
+
+**Delete plugins by ID:**
+
+```http
+DELETE /api/plugin?ids=123456,789012
+```
+
+## Plugin types
+
+### `PostCollectPlugin`
+
+```java
+package org.apache.hertzbeat.plugin;
+
+import org.apache.hertzbeat.common.entity.message.CollectRep;
+import org.apache.hertzbeat.common.entity.plugin.PluginContext;
+
+public interface PostCollectPlugin {
+    void execute(CollectRep.MetricsData metricsData, PluginContext pluginContext);
+}
+```
+
+`metricsData` contains the collected metric values, metric group name, app type, and collection timestamp. `pluginContext` provides access to runtime parameters configured by the user through the dashboard.
+
+### `PostAlertPlugin`
+
+```java
+package org.apache.hertzbeat.plugin;
+
+import org.apache.hertzbeat.common.entity.alerter.GroupAlert;
+import org.apache.hertzbeat.common.entity.plugin.PluginContext;
+
+public interface PostAlertPlugin {
+    void execute(GroupAlert alert, PluginContext pluginContext);
+}
+```
+
+`alert` carries the alert group details including severity, labels, annotations, and the list of individual alert entries that triggered the group. `pluginContext` provides user-configured parameters.
+
+### `Plugin` (simple alert hook)
+
+```java
+package org.apache.hertzbeat.plugin;
+
+import org.apache.hertzbeat.common.entity.alerter.GroupAlert;
+
+public interface Plugin {
+    void alert(GroupAlert alert);
+}
+```
+
+This interface does not receive a `PluginContext`, so it cannot accept user-defined runtime parameters. Use `PostAlertPlugin` for new plugins.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Developing a Plugin" icon="code" href="/developer/plugin-development">
+    Step-by-step guide to writing, building, and deploying a HertzBeat plugin — including interface implementation, build configuration, and packaging.
+  </Card>
+  <Card title="Custom Monitor Templates" icon="file-code" href="/developer/custom-template">
+    Extend HertzBeat monitoring without Java by writing YAML templates that define new monitoring types for any service.
+  </Card>
+</CardGroup>

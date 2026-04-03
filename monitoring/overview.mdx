@@ -1,0 +1,75 @@
+---
+title: "Monitoring Overview"
+description: "Understand how HertzBeat organizes monitors, collects metrics, and supports 140+ monitoring types across web services, databases, operating systems, middleware, cloud native infrastructure, and AI workloads."
+---
+
+HertzBeat monitors resources by running scheduled collection tasks called **monitors**. Each monitor targets a single resource (a host, a database instance, an API endpoint, and so on) and collects one or more groups of **metrics** on a configurable interval. Collection happens through **collectors** — lightweight agents that can run embedded in the HertzBeat server or be deployed separately for distributed coverage.
+
+## How monitoring works
+
+Every monitor is backed by a YAML template (`app-*.yml`) that defines:
+
+- Which **protocol** to use for collection (HTTP, SSH, JDBC, SNMP, etc.)
+- What **parameters** the user must supply (host, port, credentials, etc.)
+- Which **metric groups** to collect and at what scheduling priority
+
+When a monitor is saved, HertzBeat schedules its metric groups for collection. Metric groups at **priority 0** are treated as availability checks and are collected first. Only when the availability check succeeds does HertzBeat proceed to collect the remaining metric groups. Groups at the same priority level are collected in parallel.
+
+Collected values are stored as time-series data and made available for alerting, dashboards, and status pages.
+
+## Monitoring categories
+
+HertzBeat ships with 140+ built-in monitoring templates organized into the following categories.
+
+<CardGroup cols={2}>
+  <Card title="Web Services" icon="globe">
+    Website availability, HTTP API, TCP/UDP port, Ping, DNS, SSL certificate expiry, FTP, SMTP, POP3, NTP, Nginx, WebSocket
+  </Card>
+  <Card title="Databases" icon="database">
+    MySQL, PostgreSQL, MariaDB, Redis, MongoDB, Elasticsearch, Oracle, SQL Server, ClickHouse, IoTDB, DM, OpenGauss, Doris, Memcached, NebulaGraph, DB2, TiDB, OceanBase, GreenPlum, InfluxDB, Kingbase, Valkey, Kvrocks, StarRocks, PrestoDB, Vastbase, Xugu
+  </Card>
+  <Card title="Operating Systems" icon="server">
+    Linux, Ubuntu, CentOS, Windows, macOS (Darwin), Debian, Fedora CoreOS, AlmaLinux, Rocky Linux, Red Hat, FreeBSD, EulerOS, OpenSUSE
+  </Card>
+  <Card title="Middleware" icon="layer-group">
+    Tomcat, Nacos, Zookeeper, RabbitMQ, Kafka, Flink, Spark, Hadoop, Hive, AirFlow, ActiveMQ, Spring Gateway, EMQX, Pulsar, RocketMQ, Apollo, Jenkins, Shenyu, DolphinScheduler, HBase, HDFS, YARN, Iceberg, SeatTunnel, Storm, Synology NAS
+  </Card>
+  <Card title="JVM / Application" icon="coffee">
+    JVM, SpringBoot 2, SpringBoot 3, DynamicTp, Jetty, Eureka, Consul
+  </Card>
+  <Card title="Cloud Native" icon="cloud">
+    Kubernetes, Docker
+  </Card>
+  <Card title="Network Devices" icon="network-wired">
+    Cisco, HP (HPE), Huawei, TP-Link, H3C switches — all via SNMP
+  </Card>
+  <Card title="AI / LLM" icon="robot">
+    DeepSeek API, OpenAI API, Ollama, LM Studio — billing and availability metrics
+  </Card>
+</CardGroup>
+
+## Collection intervals and scheduling
+
+Each monitor has a configurable **collection interval** (in seconds). The default is 60 seconds but you can set any value when creating or editing a monitor.
+
+Within a collection cycle, metric groups are dispatched based on their `priority` field:
+
+| Priority | Behavior |
+|---|---|
+| `0` | Availability check — collected first. If it fails, lower-priority groups are skipped for this cycle. |
+| `1`–`127` | Collected after the availability check succeeds. Groups at the same priority run in parallel. |
+
+This design minimizes unnecessary load on monitored targets: if a host is unreachable, HertzBeat will not attempt to collect CPU, memory, or disk metrics for that cycle.
+
+## Collectors
+
+A **collector** is the component that executes the actual protocol calls. HertzBeat supports two deployment modes:
+
+- **Embedded collector** — runs inside the HertzBeat server process. Suitable for most deployments.
+- **External collector** — a separate lightweight process that can be deployed close to the monitored resources, useful when the HertzBeat server cannot reach internal network segments directly.
+
+When adding a monitor you can select which collector handles it.
+
+<Note>
+  All monitoring types are agentless — you do not install any software on the monitored host. HertzBeat connects remotely using the protocol defined in the template (SSH, JDBC, SNMP, HTTP, etc.).
+</Note>

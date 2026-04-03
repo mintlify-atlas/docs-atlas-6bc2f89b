@@ -1,0 +1,553 @@
+---
+title: "Supported Collection Protocols"
+description: "Complete YAML configuration reference for every protocol HertzBeat can use inside a monitoring template — HTTP, SSH, JDBC, JMX, SNMP, Prometheus, ICMP, Redis, and more."
+---
+
+Each metric group in a monitoring template declares a `protocol` field and a matching configuration block. This page documents the full YAML schema for every supported protocol, with examples drawn from real built-in templates.
+
+<Tip>
+  Parameter values entered by the user are interpolated into protocol config blocks with the syntax `^_^paramName^_^`. For example, `^_^host^_^` is replaced at runtime with whatever value the user entered for the `host` param.
+</Tip>
+
+<Tabs>
+  <Tab title="HTTP">
+
+## HTTP
+
+Used for REST APIs, web services, Prometheus exporters, and general HTTP endpoints. Corresponds to the `app-website.yml` and `app-a_example.yml` built-in templates.
+
+```yaml
+protocol: http
+http:
+  # Host: IPv4, IPv6, or domain name
+  host: ^_^host^_^
+  # Port number
+  port: ^_^port^_^
+  # URL path (no host or port)
+  url: /api/v1/metrics
+  # HTTP method: GET POST PUT DELETE PATCH
+  method: GET
+  # Enable HTTPS
+  ssl: ^_^ssl^_^
+  # Request timeout in milliseconds
+  timeout: ^_^timeout^_^
+  # Optional: request headers as key-value pairs
+  headers:
+    Authorization: Bearer ^_^token^_^
+    Accept: application/json
+  # Optional: query string parameters
+  params:
+    region: us-east
+    format: json
+  # Optional: authentication
+  authorization:
+    # Type: Basic Auth | Digest Auth | Bearer Token
+    type: Basic Auth
+    basicAuthUsername: ^_^username^_^
+    basicAuthPassword: ^_^password^_^
+    digestAuthUsername: ^_^username^_^
+    digestAuthPassword: ^_^password^_^
+  # Response parsing strategy (see parseType table below)
+  parseType: jsonPath
+  parseScript: '$.data[*]'
+  # Optional: keyword to count occurrences of in the response body
+  keyword: ^_^keyword^_^
+```
+
+**`parseType` values:**
+
+| Value | Behavior |
+|-------|----------|
+| `default` | HertzBeat maps response fields by column header names |
+| `jsonPath` | Extract values using a JSONPath expression in `parseScript` |
+| `xpath` | Extract values using an XPath expression in `parseScript` |
+| `regex` | Extract values using a named-group regex in `parseScript` |
+| `website` | Checks HTTP status code and measures response time (for availability monitoring) |
+| `prometheus` | Parses Prometheus text exposition format |
+
+**Example — JSONPath parsing:**
+
+From `app-a_example.yml`, collecting CPU metrics from a JSON endpoint:
+
+```yaml
+protocol: http
+http:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  url: /metrics/cpu
+  method: GET
+  ssl: false
+  headers:
+    ^_^headers^_^: ^_^headers^_^
+  params:
+    param1: param1
+    param2: param2
+  authorization:
+    type: Basic Auth
+    basicAuthUsername: ^_^username^_^
+    basicAuthPassword: ^_^password^_^
+  parseType: jsonPath
+  parseScript: '$'
+```
+
+**Example — website availability check:**
+
+From `app-website.yml`:
+
+```yaml
+protocol: http
+http:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  url: ^_^uri^_^
+  timeout: ^_^timeout^_^
+  method: GET
+  ssl: ^_^ssl^_^
+  authorization:
+    type: ^_^authType^_^
+    basicAuthUsername: ^_^username^_^
+    basicAuthPassword: ^_^password^_^
+    digestAuthUsername: ^_^username^_^
+    digestAuthPassword: ^_^password^_^
+  parseType: website
+  keyword: ^_^keyword^_^
+```
+
+  </Tab>
+  <Tab title="SSH">
+
+## SSH
+
+Used to execute shell commands on remote Linux/Unix hosts and parse stdout. Corresponds to the `app-linux.yml` built-in template.
+
+```yaml
+protocol: ssh
+ssh:
+  # Target host: IPv4, IPv6, or domain name
+  host: ^_^host^_^
+  # SSH port (default 22)
+  port: ^_^port^_^
+  # Username
+  username: ^_^username^_^
+  # Password (use either password or privateKey, not both)
+  password: ^_^password^_^
+  # PEM-encoded private key
+  privateKey: ^_^privateKey^_^
+  # Passphrase for the private key (if encrypted)
+  privateKeyPassphrase: ^_^privateKeyPassphrase^_^
+  # Connection timeout in milliseconds
+  timeout: ^_^timeout^_^
+  # Reuse the SSH connection across metric groups (recommended for efficiency)
+  reuseConnection: ^_^reuseConnection^_^
+  # Shell command to execute; stdout is parsed according to parseType
+  script: 'uname -r; hostname; uptime'
+  # Response parsing strategy: oneRow or multiRow
+  parseType: oneRow
+  # Optional: jump host / SSH proxy
+  useProxy: ^_^useProxy^_^
+  proxyHost: ^_^proxyHost^_^
+  proxyPort: ^_^proxyPort^_^
+  proxyUsername: ^_^proxyUsername^_^
+  proxyPassword: ^_^proxyPassword^_^
+  proxyPrivateKey: ^_^proxyPrivateKey^_^
+```
+
+**`parseType` values:**
+
+| Value | Behavior |
+|-------|----------|
+| `oneRow` | The script outputs all values on a single line separated by spaces. The first line of stdout is treated as a header row (column names), and the second line as values. |
+| `multiRow` | The script outputs a table: first line is the space-separated header, remaining lines are data rows. |
+
+**Example — single row (CPU info):**
+
+From `app-linux.yml`, CPU metric group:
+
+```yaml
+ssh:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  username: ^_^username^_^
+  password: ^_^password^_^
+  privateKey: ^_^privateKey^_^
+  privateKeyPassphrase: ^_^privateKeyPassphrase^_^
+  timeout: ^_^timeout^_^
+  reuseConnection: ^_^reuseConnection^_^
+  useProxy: ^_^useProxy^_^
+  proxyHost: ^_^proxyHost^_^
+  proxyPort: ^_^proxyPort^_^
+  proxyUsername: ^_^proxyUsername^_^
+  proxyPassword: ^_^proxyPassword^_^
+  proxyPrivateKey: ^_^proxyPrivateKey^_^
+  script: "LANG=C lscpu | awk -F: '$1==\"Model name\" {print $2}';awk '/processor/{core++} END{print core}' /proc/cpuinfo;uptime | sed 's/,/ /g' | awk '{for(i=NF-2;i<=NF;i++)print $i }' | xargs;vmstat 1 1 | awk 'NR==3{print $11}';vmstat 1 1 | awk 'NR==3{print $12}';vmstat 1 2 | awk 'NR==4{print $15}'"
+  parseType: oneRow
+```
+
+**Example — multiple rows (disk free):**
+
+```yaml
+ssh:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  username: ^_^username^_^
+  password: ^_^password^_^
+  privateKey: ^_^privateKey^_^
+  privateKeyPassphrase: ^_^privateKeyPassphrase^_^
+  timeout: ^_^timeout^_^
+  reuseConnection: ^_^reuseConnection^_^
+  useProxy: ^_^useProxy^_^
+  proxyHost: ^_^proxyHost^_^
+  proxyPort: ^_^proxyPort^_^
+  proxyUsername: ^_^proxyUsername^_^
+  proxyPassword: ^_^proxyPassword^_^
+  proxyPrivateKey: ^_^proxyPrivateKey^_^
+  script: "df -mP | tail -n +2 | awk 'BEGIN{ print \"filesystem used available usage mounted\"} {print $1,$3,$4,$5,$6}'"
+  parseType: multiRow
+```
+
+<Note>
+  For `oneRow` parsing, the script must print all values space-separated. For `multiRow`, the first line of output must be a space-separated header that matches the `fields` names in your metric group (or the `aliasFields` if defined).
+</Note>
+
+  </Tab>
+  <Tab title="JDBC">
+
+## JDBC
+
+Used for relational databases via SQL queries. HertzBeat bundles drivers for MySQL, PostgreSQL, MariaDB, Oracle, SQL Server, and others. Corresponds to the `app-mysql.yml` built-in template.
+
+```yaml
+protocol: jdbc
+jdbc:
+  # Database host
+  host: ^_^host^_^
+  # Database port
+  port: ^_^port^_^
+  # Database platform: mysql | postgresql | mariadb | oracle | sqlserver
+  platform: mysql
+  # Username
+  username: ^_^username^_^
+  # Password
+  password: ^_^password^_^
+  # Database/schema name (optional)
+  database: ^_^database^_^
+  # Query timeout in milliseconds
+  timeout: ^_^timeout^_^
+  # SQL query result parsing mode
+  # oneRow    — single row result; columns map directly to fields
+  # multiRow  — multiple rows; each row becomes a data record
+  # columns   — key-value pairs (e.g., SHOW VARIABLES / SHOW STATUS output)
+  queryType: columns
+  # SQL statement to execute
+  sql: SHOW GLOBAL STATUS LIKE 'thread%';
+  # Optional: override the full JDBC URL (disables host/port/database above)
+  url: ^_^url^_^
+  # Optional: SSH tunnel for reaching the database through a bastion host
+  sshTunnel:
+    enable: ^_^enableSshTunnel^_^
+    host: ^_^sshHost^_^
+    port: ^_^sshPort^_^
+    timeout: ^_^sshTimeout^_^
+    username: ^_^sshUsername^_^
+    password: ^_^sshPassword^_^
+    privateKey: ^_^sshPrivateKey^_^
+    privateKeyPassphrase: ^_^sshPrivateKeyPassphrase^_^
+    shareConnection: ^_^sshShareConnection^_^
+```
+
+**`queryType` values:**
+
+| Value | SQL shape | Behavior |
+|-------|-----------|----------|
+| `oneRow` | Returns one row | Each column maps to a metric field |
+| `multiRow` | Returns multiple rows | Each row maps to one data record; useful for process lists, table-level metrics |
+| `columns` | Returns two-column `Variable_name` / `Value` result (e.g., `SHOW STATUS`) | Values are looked up by name |
+
+**Example — `columns` queryType (MySQL basic info):**
+
+From `app-mysql.yml`:
+
+```yaml
+jdbc:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  platform: mysql
+  username: ^_^username^_^
+  password: ^_^password^_^
+  database: ^_^database^_^
+  timeout: ^_^timeout^_^
+  queryType: columns
+  sql: show global variables where Variable_name like 'version%' or Variable_name = 'max_connections' or Variable_name = 'datadir' or Variable_name = 'port' or Variable_name = 'thread_cache_size' or Variable_name = 'table_open_cache' or Variable_name = 'innodb_buffer_pool_size';
+  url: ^_^url^_^
+```
+
+**Example — `multiRow` queryType (process state):**
+
+```yaml
+jdbc:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  platform: mysql
+  username: ^_^username^_^
+  password: ^_^password^_^
+  database: ^_^database^_^
+  timeout: ^_^timeout^_^
+  queryType: multiRow
+  sql: select state, count(*) as num from information_schema.PROCESSLIST where state != '' group by state;
+  url: ^_^url^_^
+```
+
+  </Tab>
+  <Tab title="SNMP">
+
+## SNMP
+
+Used for network devices (switches, routers, firewalls) that expose metrics via SNMP OIDs. Used by built-in templates for Cisco, Huawei, H3C, HP, and TP-Link network equipment.
+
+```yaml
+protocol: snmp
+snmp:
+  # Device host
+  host: ^_^host^_^
+  # SNMP port (default 161)
+  port: ^_^port^_^
+  # SNMP version: 1 | 2c | 3
+  version: ^_^version^_^
+  # Community string (SNMP v1/v2c)
+  community: ^_^community^_^
+  # Timeout in milliseconds
+  timeout: ^_^timeout^_^
+  # Number of retries on failure
+  retries: ^_^retries^_^
+  # OIDs to walk or get
+  # Use oid to GET a single OID
+  # Use walk: true to WALK a subtree
+  oids:
+    sysName: 1.3.6.1.2.1.1.5.0
+    sysDescr: 1.3.6.1.2.1.1.1.0
+    sysUptime: 1.3.6.1.2.1.1.3.0
+```
+
+**SNMP v3 authentication:**
+
+```yaml
+snmp:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  version: 3
+  timeout: ^_^timeout^_^
+  retries: ^_^retries^_^
+  # SNMPv3 security name
+  username: ^_^username^_^
+  # Auth protocol: MD5 | SHA | SHA-256
+  authPassword: ^_^authPassword^_^
+  # Privacy protocol: DES | AES128 | AES256
+  privPassword: ^_^privPassword^_^
+  oids:
+    sysName: 1.3.6.1.2.1.1.5.0
+    ifInOctets: 1.3.6.1.2.1.2.2.1.10
+```
+
+  </Tab>
+  <Tab title="JMX">
+
+## JMX
+
+Used for Java applications that expose MBeans via JMX. Typically used to monitor Tomcat, Kafka, and other JVM-based services.
+
+```yaml
+protocol: jmx
+jmx:
+  # Target host running the Java application
+  host: ^_^host^_^
+  # JMX remote port
+  port: ^_^port^_^
+  # JMX URL override (optional)
+  url: ^_^url^_^
+  # Username (if JMX authentication is enabled)
+  username: ^_^username^_^
+  # Password
+  password: ^_^password^_^
+  # List of MBean attribute queries
+  # Each entry specifies a bean name pattern and the attribute(s) to read
+  jmxAttributes:
+    - name: HeapMemoryUsage
+      beanName: java.lang:type=Memory
+      attributeName: HeapMemoryUsage
+    - name: NonHeapMemoryUsage
+      beanName: java.lang:type=Memory
+      attributeName: NonHeapMemoryUsage
+    - name: ThreadCount
+      beanName: java.lang:type=Threading
+      attributeName: ThreadCount
+```
+
+<Note>
+  The `beanName` must match the exact ObjectName pattern of the MBean. You can discover available MBeans using tools like `jconsole` or `jmxterm`.
+</Note>
+
+  </Tab>
+  <Tab title="Prometheus">
+
+## Prometheus
+
+Used to scrape a Prometheus-compatible metrics endpoint. Any service that exposes `/metrics` in Prometheus text format can be monitored using this protocol.
+
+```yaml
+protocol: prometheus
+prometheus:
+  # Host exposing the metrics endpoint
+  host: ^_^host^_^
+  # Port
+  port: ^_^port^_^
+  # URL path to the metrics endpoint
+  url: /metrics
+  # Enable HTTPS
+  ssl: ^_^ssl^_^
+  # Timeout in milliseconds
+  timeout: ^_^timeout^_^
+  # Optional: only collect metrics whose name matches these patterns
+  metricsFilter:
+    - process_cpu_seconds_total
+    - jvm_memory_bytes_used
+  # Optional: HTTP authorization
+  authorization:
+    type: Bearer Token
+    bearerTokenToken: ^_^token^_^
+```
+
+<Tip>
+  When `metricsFilter` is empty, HertzBeat collects all metrics exposed by the endpoint. Filtering is recommended for endpoints that emit a large number of metrics to reduce storage usage.
+</Tip>
+
+  </Tab>
+  <Tab title="ICMP / Ping">
+
+## ICMP (Ping)
+
+Used for basic reachability checks. Measures round-trip time and packet loss.
+
+```yaml
+protocol: icmp
+icmp:
+  # Target host: IPv4, IPv6, or domain
+  host: ^_^host^_^
+  # Timeout per ping attempt in milliseconds
+  timeout: ^_^timeout^_^
+```
+
+<Note>
+  ICMP requires that the HertzBeat collector process has permission to send raw ICMP packets. On Linux this typically requires `CAP_NET_RAW` or running as root.
+</Note>
+
+  </Tab>
+  <Tab title="Redis">
+
+## Redis
+
+Used to collect metrics from Redis instances by running Redis commands directly.
+
+```yaml
+protocol: redis
+redis:
+  # Redis host
+  host: ^_^host^_^
+  # Redis port (default 6379)
+  port: ^_^port^_^
+  # AUTH password (leave empty if no authentication)
+  authPassword: ^_^password^_^
+  # Redis database index (0–15)
+  databaseIndex: ^_^databaseIndex^_^
+  # Timeout in milliseconds
+  timeout: ^_^timeout^_^
+  # Command to run (most templates use INFO to retrieve stats)
+  command: info
+  # Optional: use SSL/TLS
+  ssl: ^_^ssl^_^
+```
+
+Common commands used in Redis templates:
+
+| Command | What it returns |
+|---------|----------------|
+| `info` | All Redis server statistics sections |
+| `info server` | Server section only |
+| `info memory` | Memory usage stats |
+| `info replication` | Replication state |
+| `dbsize` | Number of keys in the current database |
+
+  </Tab>
+  <Tab title="Script">
+
+## Script
+
+Runs a custom script on the HertzBeat collector host (not the target) and parses the output. Useful for integrations that cannot be expressed with a standard protocol.
+
+```yaml
+protocol: script
+script:
+  # Script interpreter: bash | python | python3 | groovy
+  scriptType: bash
+  # The script to execute; use ^_^param^_^ for user-supplied values
+  script: |
+    #!/bin/bash
+    result=$(curl -s "http://^_^host^_^:^_^port^_^/api/status")
+    uptime=$(echo $result | jq -r '.uptime')
+    version=$(echo $result | jq -r '.version')
+    echo "uptime version"
+    echo "$uptime $version"
+  # Output parse mode: oneRow or multiRow (same semantics as SSH)
+  parseType: oneRow
+  # Timeout in milliseconds
+  timeout: ^_^timeout^_^
+  # Character set for reading stdout
+  charset: UTF-8
+```
+
+<Warning>
+  Scripts run with the permissions of the HertzBeat collector process. Validate your scripts in a non-production environment before deploying them. User-supplied param values are interpolated directly into the script string — sanitize inputs accordingly.
+</Warning>
+
+  </Tab>
+</Tabs>
+
+## Common fields across protocols
+
+Several configuration keys appear consistently across multiple protocol blocks:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `host` | string | Target host. Always references `^_^host^_^` to bind to the user's input. |
+| `port` | number | Target port. References `^_^port^_^`. |
+| `timeout` | number | Operation timeout in milliseconds. |
+| `ssl` | boolean | Whether to use TLS/SSL. |
+| `username` / `password` | string | Credentials for authenticated protocols. |
+
+## Unit conversion
+
+After collecting raw metric values, you can instruct HertzBeat to convert units before storing them. Declare conversions in the `units` list of the metric group:
+
+```yaml
+units:
+  - innodb_buffer_pool_size=B->KB
+  - receive_bytes=B->MB
+  - cache_free_memory=B->KB
+```
+
+Supported unit conversion arrows follow the format `{fromUnit}->{toUnit}`. Common examples: `B->KB`, `B->MB`, `B->GB`, `ms->s`.
+
+## Derived metrics with `calculates`
+
+Use `aliasFields` to name the raw fields from the protocol response, then `calculates` to define expressions that compute the final metric values:
+
+```yaml
+aliasFields:
+  - Qcache_hits
+  - Qcache_inserts
+
+calculates:
+  - query_cache_hit_rate=(Qcache_hits + 1) / (Qcache_hits + Qcache_inserts + 1) * 100
+  - cache_hits=Qcache_hits
+```
+
+Expressions support `+`, `-`, `*`, `/`, and parentheses. The result is stored as the final value for the named metric field.

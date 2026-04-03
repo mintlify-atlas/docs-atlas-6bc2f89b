@@ -1,0 +1,87 @@
+---
+title: "Template Marketplace"
+description: "Browse, import, and contribute community-built monitoring templates through the HertzBeat Template Hub."
+---
+
+The **HertzBeat Template Marketplace** is a community-driven catalog of monitoring templates. It lets you download templates built by other users without writing YAML from scratch, and share your own templates with the broader HertzBeat community.
+
+The marketplace is hosted as part of the Apache HertzBeat repository at [github.com/apache/hertzbeat](https://github.com/apache/hertzbeat), under the `template-marketplace/` directory. It consists of two components:
+
+- **`hertzbeat-template-hub`** — A Spring Boot backend service that stores and serves templates.
+- **`hertzbeat-template-hub-web-app`** — An Angular frontend that provides the browsing and upload UI.
+
+## Finding and importing a template
+
+<Steps>
+  <Step title="Browse available templates">
+    Open the Template Hub web app or browse the `template-marketplace/hertzbeat-template-hub/` directory in the [HertzBeat GitHub repository](https://github.com/apache/hertzbeat) to find templates for the service you want to monitor.
+  </Step>
+
+  <Step title="Download the template YAML">
+    Locate the `app-{type}.yml` file for the template you want. Download or copy its contents.
+  </Step>
+
+  <Step title="Import into HertzBeat">
+    In your HertzBeat dashboard, go to **Monitoring** → **Monitor Templates** and click **New Monitor Type**. Paste or upload the YAML file and click **Save**.
+
+    The new monitoring type is available immediately — no restart required.
+  </Step>
+
+  <Step title="Add a monitor using the imported type">
+    Go to **Monitoring** → **Add Monitor** and select the newly imported type from the list. Configure the connection parameters and save.
+  </Step>
+</Steps>
+
+<Tip>
+  Before importing a template from the community, review its YAML to understand which protocols it uses and what credentials or network access it requires. This is particularly important for templates that use `script` or `ssh` protocols.
+</Tip>
+
+## Contributing a template
+
+If you have built a custom monitoring template that works well and would be useful to others, you can contribute it back to the community through a pull request to the Apache HertzBeat repository.
+
+<Steps>
+  <Step title="Create and test your template locally">
+    Write your `app-{type}.yml` template following the [Custom Monitor Templates](/developer/custom-template) guide. Import it into your local HertzBeat instance, add at least one monitor using it, and verify that all metric groups collect data correctly.
+
+    Make sure the template is generic enough to be useful to others — use `^_^param^_^` interpolation for all host names, credentials, and configurable values rather than hardcoding them.
+  </Step>
+
+  <Step title="Fork the HertzBeat repository">
+    Go to [github.com/apache/hertzbeat](https://github.com/apache/hertzbeat) and fork the repository to your own GitHub account.
+  </Step>
+
+  <Step title="Add your template file">
+    Clone your fork and place your template YAML file in the appropriate location within the repository. Community templates contributed to the marketplace live under `template-marketplace/`.
+
+    Give your file a clear, descriptive name following the `app-{type}.yml` convention. Avoid generic names — use something specific like `app-caddy_server.yml` rather than `app-webserver.yml`.
+  </Step>
+
+  <Step title="Open a pull request">
+    Push your branch to your fork and open a pull request against the `master` branch of the upstream `apache/hertzbeat` repository. In the pull request description:
+
+    - Describe what service or technology the template monitors.
+    - List the metric groups it collects.
+    - Note any prerequisites (e.g., specific configuration on the monitored service, minimum version, required credentials).
+    - Include a brief example of the output metrics.
+
+    Apache HertzBeat committers will review your submission. You may be asked to make adjustments before it is merged.
+  </Step>
+</Steps>
+
+## Template quality guidelines
+
+Community templates are more likely to be accepted and useful to others if they follow these practices:
+
+| Practice | Why it matters |
+|----------|---------------|
+| Include `help` and `helpLink` fields | Users understand what the template does and how to configure the monitored service |
+| Provide i18n labels (`zh-CN` and `en-US`) for all params and fields | HertzBeat has a large Chinese-speaking user base |
+| Use `priority: 0` for the availability metric group | Ensures the monitor correctly reports unreachable targets |
+| Use descriptive `unit` values on numeric fields | Makes charts and alerts meaningful without guessing the scale |
+| Test with real data before submitting | Avoids broken templates in the catalog |
+| Avoid hardcoded credentials or hostnames | Templates must be reusable across different deployments |
+
+## Template file structure reference
+
+All templates follow the same YAML schema. See [Custom Monitor Templates](/developer/custom-template) for the full field reference and a complete working example.

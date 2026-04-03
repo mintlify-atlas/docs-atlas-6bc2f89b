@@ -1,0 +1,194 @@
+---
+title: 'MCP Server'
+description: 'HertzBeat includes a built-in Model Context Protocol server at /api/mcp. Connect Claude Desktop, Cursor, VS Code Copilot, and other AI agents to your live monitoring data.'
+---
+
+The [Model Context Protocol](https://modelcontextprotocol.io) (MCP) is an open standard that lets AI models call external tools and read structured data from services in a uniform way. Instead of writing custom integrations for every AI tool, you expose a single MCP server and every compatible client can discover and use its capabilities automatically.
+
+HertzBeat ships with an embedded MCP server that starts alongside the main application. No separate process, no sidecar, no extra configuration file — the server is active as long as HertzBeat is running.
+
+## How it works
+
+The MCP server is implemented using Spring AI's MCP server support. It runs on the **Streamable HTTP** transport protocol, which means clients communicate with it over a regular HTTP connection using the standard MCP wire format. The server is synchronous (`type: SYNC`) and exposes all tools via a single endpoint.
+
+The configuration in `application.yml`:
+
+```yaml
+spring:
+  ai:
+    mcp:
+      server:
+        enabled: true
+        stdio: false
+        protocol: streamable
+        streamable-http:
+          mcp-endpoint: /api/mcp
+        name: hertzbeat-mcp-server
+        version: 1.0.0
+        type: SYNC
+```
+
+The MCP endpoint is therefore reachable at:
+
+```
+http://<hertzbeat-host>:1157/api/mcp
+```
+
+HertzBeat's default port is `1157`. Replace `<hertzbeat-host>` with your actual host or IP address.
+
+## Available tools
+
+The MCP server registers six tool groups through `McpServerServiceImpl`. Each group is a Spring component annotated with `@Tool` methods that the server discovers and registers automatically.
+
+| Tool group | Capability |
+|------------|-----------|
+| **MonitorTools** | List monitor types, query monitors with filtering and pagination, add new monitors, retrieve monitor parameter schemas |
+| **AlertTools** | Query alerts by type, status, and search term; get alert count summaries |
+| **AlertDefineTools** | List, create, enable/disable, and inspect alert rules; retrieve the app/metrics hierarchy; bind monitors to rules |
+| **MetricsTools** | Fetch real-time metrics for a monitor; query historical metrics by instance, app, metric name, and time range; check warehouse storage status |
+| **SkillTools** | List available SOP skills and execute them by name with parameters |
+| **ScheduleTools** | Create, list, enable/disable, and delete scheduled SOP tasks |
+
+<Note>
+  `DatabaseTools` is intentionally excluded from the MCP server. Database diagnostics should be performed through SOP skills (via `SkillTools`) rather than direct database access from an AI agent.
+</Note>
+
+## Connecting AI tools
+
+<Tabs>
+  <Tab title="Claude Desktop">
+    Claude Desktop supports MCP servers configured in its `claude_desktop_config.json` file. Add HertzBeat as an MCP server using the Streamable HTTP transport:
+
+    ```json
+    {
+      "mcpServers": {
+        "hertzbeat": {
+          "url": "http://<hertzbeat-host>:1157/api/mcp"
+        }
+      }
+    }
+    ```
+
+    After saving, restart Claude Desktop. HertzBeat's tools will appear in the tool picker when starting a new conversation.
+  </Tab>
+  <Tab title="Cursor">
+    In Cursor, open **Settings → MCP** and add a new server entry:
+
+    ```json
+    {
+      "mcpServers": {
+        "hertzbeat": {
+          "url": "http://<hertzbeat-host>:1157/api/mcp"
+        }
+      }
+    }
+    ```
+
+    Cursor will connect to the MCP server and make HertzBeat's monitoring tools available in the AI chat panel.
+  </Tab>
+  <Tab title="VS Code Copilot">
+    VS Code Copilot reads MCP server configuration from your workspace or user settings. Add the following to `.vscode/mcp.json` in your workspace:
+
+    ```json
+    {
+      "servers": {
+        "hertzbeat": {
+          "url": "http://<hertzbeat-host>:1157/api/mcp"
+        }
+      }
+    }
+    ```
+
+    Reload the window after saving. HertzBeat tools become available in Copilot Chat's agent mode.
+  </Tab>
+</Tabs>
+
+<Steps>
+  <Step title="Confirm HertzBeat is running">
+    The MCP server starts automatically with HertzBeat. Verify the main application is up on port `1157` before attempting to connect a client.
+  </Step>
+  <Step title="Configure the client">
+    Use the configuration snippets above for your AI tool. Replace `<hertzbeat-host>` with the actual hostname or IP address of your HertzBeat instance.
+  </Step>
+  <Step title="Verify tool discovery">
+    Most MCP clients display the list of discovered tools after connecting. You should see tool names from the six groups listed in the table above (e.g., `query_monitors`, `query_alerts`, `get_realtime_metrics`).
+  </Step>
+  <Step title="Test with a query">
+    Ask the AI a question that requires live data, such as: *"How many monitors are currently offline?"* The AI will invoke the appropriate HertzBeat tool and return a grounded answer.
+  </Step>
+</Steps>
+
+## Companion MCP servers
+
+The `mcp-servers/` directory in the HertzBeat repository contains two standalone MCP servers that complement the built-in one. These run as separate processes and can be connected to the same AI client alongside the main HertzBeat MCP server.
+
+### mcp-bash-server
+
+A Rust-based MCP server that executes shell commands, Python scripts, and Unix shell scripts on the machine where it runs. It uses a whitelist/blacklist command validation system with support for both exact string matching and regex patterns.
+
+The server runs at `http://127.0.0.1:4000/mcp` by default and supports OAuth 2.0 authentication in production mode.
+
+**Exposed tools:**
+
+| Tool | Description |
+|------|-------------|
+| `all_execute_via_default_shell` | Execute a command using the default shell |
+| `execute_python` | Execute a Python script |
+| `execute_script` | Execute a Unix shell script written to a temp file |
+| `unix_get_system_info_via_default_shell` | Retrieve OS, memory, and disk usage |
+| `unix_preset_get_cpu_info_via_default_shell` | CPU model, core count, load averages |
+| `unix_preset_get_disk_free_info_via_default_shell` | Disk usage across all mount points |
+| `unix_preset_get_nic_info_via_default_shell` | Network interface receive/transmit statistics |
+| `unix_preset_get_top10_cpu_processes_via_default_shell` | Top 10 CPU-consuming processes |
+| `unix_preset_get_top10_mem_processes_via_default_shell` | Top 10 memory-consuming processes |
+
+Deploy with Docker:
+
+```shell
+docker run -d --name mcp-bash-server -p 4000:4000 \
+  --restart unless-stopped \
+  apache/hertzbeat-mcp-bash-server:latest
+```
+
+Connect to VS Code Copilot with a bearer token:
+
+```json
+{
+  "servers": {
+    "bash-server": {
+      "url": "http://localhost:4000/mcp",
+      "headers": {
+        "Authorization": "Bearer <your-token>"
+      }
+    }
+  }
+}
+```
+
+### mcp-log-server
+
+A Java-based MCP server that queries log data stored in GreptimeDB. It requires GreptimeDB log ingestion to be enabled in HertzBeat.
+
+Connect it to Claude Desktop in stdio mode:
+
+```json
+{
+  "mcpServers": {
+    "hertzbeat-mcp": {
+      "command": "java",
+      "args": [
+        "-Dspring.ai.mcp.server.stdio=true",
+        "-Dspring.main.web-application-type=none",
+        "-Dlogging.pattern.console=",
+        "-Dgreptime.url=http://<greptime-host>:4000",
+        "-jar",
+        "<path-to>/hertzbeat-mcp-2.0-SNAPSHOT.jar"
+      ]
+    }
+  }
+}
+```
+
+<Tip>
+  You can register all three MCP servers simultaneously in your AI client's configuration. The client will merge their tool lists, giving the AI access to monitoring data (HertzBeat MCP), shell execution (bash server), and log queries (log server) in the same conversation.
+</Tip>

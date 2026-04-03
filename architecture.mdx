@@ -1,0 +1,193 @@
+---
+title: "Architecture"
+description: "How HertzBeat's Manager, Collector, Alerter, Warehouse, and supporting modules work together to deliver agentless observability."
+---
+
+HertzBeat is built as a multi-module system. Each module has a single responsibility, and they communicate through well-defined internal interfaces. You can run all modules in a single process (the default Docker image) or distribute them across multiple nodes for scale and network isolation.
+
+## Agentless design
+
+The defining characteristic of HertzBeat is that **no software is installed on monitored hosts**. Instead, one or more Collector nodes initiate connections to target systems using standard protocols:
+
+- **HTTP / HTTPS** — web endpoints, REST APIs, Spring Boot Actuator, Prometheus exporters
+- **SSH** — operating system metrics via remote shell commands
+- **SNMP** — network devices and servers that expose SNMP MIBs
+- **JDBC** — relational databases (MySQL, PostgreSQL, Oracle, SQL Server, and more)
+- **JMX** — Java application metrics via remote JMX
+- **Prometheus** — scraping any Prometheus-compatible exporter
+- **ICMP / Ping** — basic host reachability
+- **And more** — DNS, FTP, SMTP, POP3, IMAP, NTP, Redis protocol, MQTT, Modbus, S7, Telnet, WebSocket, Redfish, IPMI, and script execution
+
+This means you monitor your entire stack by configuring Collectors — not by touching the systems being monitored.
+
+## Component overview
+
+| Component | Module | Default port | Responsibility |
+|---|---|---|---|
+| **Manager** | `hertzbeat-manager` | `1157` (HTTP) | Central coordinator: scheduling, REST API, UI, alert rules, notification dispatch |
+| **Collector** | `hertzbeat-collector` | — (outbound to Manager on `1158`) | Executes monitoring tasks using protocol-specific collectors |
+| **Alerter** | `hertzbeat-alerter` | internal | Evaluates alert conditions, handles grouping/silencing/inhibition, dispatches notifications |
+| **Warehouse** | `hertzbeat-warehouse` | internal | Stores and queries historical and real-time metrics data |
+| **AI Module** | `hertzbeat-ai` | internal | AI chat, SOP automation, MCP Server integration |
+| **Log Module** | `hertzbeat-log` | internal | OTLP log ingestion and storage routing |
+| **Push Module** | `hertzbeat-push` | internal | Push-mode metrics ingestion for agents that send data to HertzBeat |
+
+## Manager
+
+The Manager (`hertzbeat-manager`) is the central coordinator of the system. It:
+
+- **Serves the REST API** on port `1157`. API controllers cover monitors, alert rules, notification channels, collectors, plugins, status pages, labels, metrics favorites, account management, and more.
+- **Serves the web UI** by hosting the compiled Angular frontend as static assets.
+- **Manages monitoring schedules** — it decides what to collect, how often, and which Collector should run each task.
+- **Processes alert rules** — both real-time threshold evaluation and periodic (window-based) evaluation are driven from the Manager side via the Alerter module.
+- **Dispatches notifications** — after the Alerter evaluates an alert, the Manager routes it to the configured notification channels (Email, Slack, Discord, Telegram, DingTalk, WeChat, FeiShu, SMS, Webhook, ServerChan).
+- **Manages collector registration** — Collectors connect to the Manager on port `1158` via Netty and register themselves. The Manager assigns tasks to available Collectors.
+
+## Collector
+
+The Collector (`hertzbeat-collector`) is responsible for executing monitoring tasks. It connects to the Manager over a persistent Netty channel (port `1158`), receives task assignments, runs collections, and streams results back.
+
+The basic collector ships implementations for 29 protocol families:
+
+<CardGroup cols={3}>
+  <Card title="HTTP" icon="globe">
+    Web endpoints, REST APIs, Prometheus scraping, Spring Boot Actuator
+  </Card>
+  <Card title="SSH" icon="terminal">
+    OS metrics via remote shell commands on Linux, macOS, and Unix systems
+  </Card>
+  <Card title="SNMP" icon="network-wired">
+    Network devices, servers, and any SNMP MIB-exposing system
+  </Card>
+  <Card title="JDBC (Database)" icon="database">
+    MySQL, PostgreSQL, Oracle, SQL Server, MariaDB, and other JDBC-compatible databases
+  </Card>
+  <Card title="JMX" icon="java">
+    Java application internals via remote JMX connections
+  </Card>
+  <Card title="Prometheus" icon="chart-line">
+    Any Prometheus-compatible `/metrics` exporter
+  </Card>
+  <Card title="Redis" icon="server">
+    Redis INFO command and cluster topology
+  </Card>
+  <Card title="ICMP / Ping" icon="wifi">
+    Host reachability and round-trip time
+  </Card>
+  <Card title="DNS / NTP / SMTP / FTP" icon="envelope">
+    Application-layer protocol checks
+  </Card>
+</CardGroup>
+
+Collectors can be deployed as a **distributed cluster**. Each collector node registers with the Manager using a unique identity. The Manager load-balances monitoring tasks across available collectors. Collectors can also run in **private** mode for cloud-edge scenarios where a remote collector monitors an isolated network segment and tunnels results back through the Manager connection.
+
+## Alerter
+
+The Alerter (`hertzbeat-alerter`) evaluates monitoring data against configured alert rules. It supports two evaluation modes:
+
+- **Real-time evaluation** — triggered immediately as each metrics collection result arrives
+- **Periodic (window) evaluation** — evaluates aggregate conditions over a rolling time window
+
+Beyond threshold evaluation, the Alerter provides:
+
+- **Grouping** — consolidates related alerts into a single notification to reduce noise
+- **Silencing** — suppresses alerts during scheduled maintenance windows
+- **Inhibition** — prevents lower-priority alerts from firing when a higher-priority alert is already active
+
+When an alert condition is met, the Alerter hands the alert to the Manager's notification dispatch pipeline.
+
+## Warehouse
+
+The Warehouse (`hertzbeat-warehouse`) is responsible for persisting and querying metrics data. It separates storage into two layers:
+
+**Historical storage** — long-term time-series data. HertzBeat supports multiple backends; only one should be enabled at a time:
+
+| Backend | Default | Notes |
+|---|---|---|
+| DuckDB | Yes | Embedded, zero-configuration. Default for new installations. |
+| VictoriaMetrics | No | Recommended for production scale. Supports standalone and cluster modes. |
+| IoTDB | No | Apache IoTDB for time-series workloads |
+| TDengine | No | TDengine via JDBC REST driver |
+| GreptimeDB | No | GreptimeDB via gRPC and HTTP endpoints |
+| InfluxDB | No | InfluxDB v1/v2 |
+| Apache Doris | No | Column-store OLAP database |
+| QuestDB | No | High-performance time-series database |
+
+**Real-time storage** — latest metrics values for dashboard display and real-time alerting. Supports in-memory (default) or Redis.
+
+See [Storage overview](/developer/storage-overview) for configuration instructions.
+
+## AI module
+
+The AI module (`hertzbeat-ai`) adds intelligence to the observability platform:
+
+- **AI chat** — natural-language interface for querying metrics and logs
+- **SOP automation** — automated incident runbook execution
+- **MCP Server** — exposes HertzBeat capabilities as tools for LLM clients that support the Model Context Protocol. The MCP endpoint is available at `/api/mcp`.
+
+See [AI overview](/ai/overview) for setup and usage.
+
+## Log module
+
+The Log module (`hertzbeat-log`) ingests log data via the **OTLP (OpenTelemetry Protocol)** log endpoint. Log entries flow through the same internal queue infrastructure as metrics and are routed to the alerter and to configured storage backends.
+
+## Push module
+
+The Push module (`hertzbeat-push`) accepts metrics submitted by external processes in push mode. This is useful for short-lived jobs or environments where a Collector cannot initiate outbound connections to the target.
+
+## Communication and ports
+
+| Connection | Protocol | Port |
+|---|---|---|
+| Browser / API clients → Manager | HTTP | `1157` |
+| Collectors → Manager | Netty (TCP) | `1158` |
+| Manager → notification services | HTTPS (outbound) | varies by channel |
+
+The Collector always initiates the connection to the Manager. This means you only need to open port `1158` inbound on the Manager host — Collectors behind firewalls or NAT can still participate in the cluster.
+
+## Deployment topologies
+
+<Tabs>
+  <Tab title="Single node">
+    The default Docker image runs the Manager, an embedded Collector, Alerter, and Warehouse all in one process. This is suitable for small to medium environments.
+
+    ```bash
+    docker run -d -p 1157:1157 -p 1158:1158 --name hertzbeat apache/hertzbeat
+    ```
+  </Tab>
+  <Tab title="Distributed collectors">
+    Run the Manager on one host and deploy additional Collector containers on other hosts or in isolated networks. Each Collector connects back to the Manager on port `1158`.
+
+    ```bash
+    # On the collector host
+    docker run -d \
+      -e IDENTITY=collector-us-east \
+      -e MANAGER_HOST=<manager-ip> \
+      -e MANAGER_PORT=1158 \
+      --name hertzbeat-collector \
+      apache/hertzbeat-collector
+    ```
+
+    See [Collector cluster deployment](/deployment/collector-cluster) for a full guide.
+  </Tab>
+  <Tab title="Full stack with external TSDB">
+    For production, pair HertzBeat with an external time-series database such as VictoriaMetrics and configure the Warehouse to use it. See [Storage TSDB](/developer/storage-tsdb) for details.
+  </Tab>
+</Tabs>
+
+## What's next
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Deploy HertzBeat and monitor your first service in minutes.
+  </Card>
+  <Card title="Collector cluster" icon="network-wired" href="/deployment/collector-cluster">
+    Set up a distributed collector cluster for scale and network isolation.
+  </Card>
+  <Card title="Monitoring protocols" icon="plug" href="/monitoring/protocols">
+    Learn how each collection protocol works and how to use it in a custom template.
+  </Card>
+  <Card title="Storage backends" icon="database" href="/developer/storage-overview">
+    Configure DuckDB, VictoriaMetrics, IoTDB, or another time-series backend.
+  </Card>
+</CardGroup>

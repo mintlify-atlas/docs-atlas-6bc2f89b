@@ -1,0 +1,188 @@
+---
+title: "Contributing"
+description: "How to contribute code, documentation, monitoring templates, and ideas to the Apache HertzBeat project."
+---
+
+Apache HertzBeat is an open source project and welcomes contributions of all kinds. Whether you fix a typo, add a new monitoring template, or build a major feature, your help is valued.
+
+GitHub repository: [https://github.com/apache/hertzbeat](https://github.com/apache/hertzbeat)
+
+## Ways to contribute
+
+- **Code** — Fix bugs, implement new features, or improve existing functionality.
+- **Tests** — Write unit tests, integration tests, or end-to-end tests.
+- **Monitoring templates** — Add or improve `app-*.yml` templates for new services and protocols.
+- **Documentation** — Improve or expand the docs you are reading now.
+- **Blog posts** — Write articles about HertzBeat to help the community grow.
+- **Discussion** — Participate in feature discussions on GitHub Discussions or the mailing list.
+- **Bug reports** — Open a GitHub issue with clear reproduction steps.
+
+Even small corrections such as fixing a typo are welcome.
+
+## Finding tasks
+
+Browse the GitHub issue list for issues labelled **`good first issue`** or **`status: volunteer wanted`**. These are specifically selected for new contributors. For larger ideas, open a thread in [GitHub Discussions](https://github.com/apache/hertzbeat/discussions) or post to the mailing list before writing code.
+
+## HertzBeat Improvement Proposals (HIP)
+
+For major new features (for example, supporting a new metrics push gateway or a new storage backend), write a design document called a HertzBeat Improvement Proposal (HIP). Follow the process described in the [`hip/` directory](https://github.com/apache/hertzbeat/tree/master/hip) before starting implementation.
+
+---
+
+## Setting up a development environment
+
+HertzBeat is a front-end / back-end separated project. The back end and front end must be started separately.
+
+### Prerequisites
+
+| Component | Requirement |
+|---|---|
+| Java | Java 25 with Lombok annotation processing enabled |
+| Maven | 3 or later |
+| Node.js | 18 or later |
+| pnpm | Install via `npm install -g pnpm` |
+
+### Back-end setup
+
+<Steps>
+  <Step title="Clone the repository">
+    Fork the repository on GitHub, then clone your fork:
+
+    ```bash
+    git clone git@github.com:${YOUR_USERNAME}/hertzbeat.git
+    ```
+  </Step>
+
+  <Step title="Build the project">
+    Run the following from the repository root:
+
+    ```bash
+    mvn clean install -DskipTests
+    ```
+  </Step>
+
+  <Step title="Add JVM options">
+    Add the following VM option to your IDE run configuration or launch script. This is required for Apache Arrow memory access:
+
+    ```
+    --add-opens=java.base/java.nio=org.apache.arrow.memory.core,ALL-UNNAMED
+    ```
+  </Step>
+
+  <Step title="(Optional) Edit the configuration">
+    Adjust settings in:
+
+    ```
+    hertzbeat-startup/src/main/resources/application.yml
+    ```
+
+    Common changes include database connection details and the active storage backend.
+  </Step>
+
+  <Step title="Start the back end">
+    Run the Spring Boot application:
+
+    ```
+    hertzbeat-startup/src/main/java/org/apache/hertzbeat/startup/HertzBeatApplication.java
+    ```
+
+    The API server starts on port **1157**.
+  </Step>
+</Steps>
+
+### Front-end setup
+
+<Steps>
+  <Step title="Install dependencies">
+    From the `web-app` directory:
+
+    ```bash
+    pnpm install
+    # If you are in China, use the mirror registry:
+    # pnpm install --registry=https://registry.npmmirror.com
+    ```
+  </Step>
+
+  <Step title="Start the development server">
+    Make sure the back end is running first, then:
+
+    ```bash
+    pnpm start
+    ```
+  </Step>
+
+  <Step title="Open the browser">
+    Navigate to [http://localhost:4200](http://localhost:4200). The default credentials are `admin` / `hertzbeat`.
+  </Step>
+</Steps>
+
+---
+
+## Submitting a pull request
+
+<Steps>
+  <Step title="Create a feature branch">
+    ```bash
+    git checkout -b my-feature-branch
+    ```
+  </Step>
+
+  <Step title="Make your changes and commit">
+    Commit messages must follow the convention:
+
+    ```
+    [module-name] feature|bugfix|doc: short description
+    ```
+
+    Example:
+
+    ```bash
+    git commit -m '[docs] feature: add storage backend configuration guide'
+    ```
+  </Step>
+
+  <Step title="Push and open a PR">
+    ```bash
+    git push origin my-feature-branch
+    ```
+
+    Open a pull request on GitHub. The PR title must follow the same convention as the commit message. Include a clear description of what changed and why.
+  </Step>
+
+  <Step title="Respond to code review">
+    Committers and community members will review your changes. If updates are requested, push additional commits to the same branch — do not open a new PR.
+  </Step>
+
+  <Step title="Wait for CI and merge">
+    HertzBeat runs an automated CI pipeline on every PR. Ensure all checks pass. Once approved, a Committer will merge your PR into the `master` branch.
+  </Step>
+</Steps>
+
+After your PR is merged, clean up your branches:
+
+```bash
+git branch -d my-feature-branch
+git push origin --delete my-feature-branch
+
+# Sync your fork with upstream
+git remote add upstream https://github.com/apache/hertzbeat.git
+git checkout master
+git pull upstream master
+```
+
+---
+
+## Community channels
+
+| Channel | Details |
+|---|---|
+| **Mailing list** | Send an email to `dev-subscribe@hertzbeat.apache.org` to subscribe. Archives at [lists.apache.org](https://lists.apache.org/list.html?dev@hertzbeat.apache.org). |
+| **GitHub Discussions** | [github.com/apache/hertzbeat/discussions](https://github.com/apache/hertzbeat/discussions) |
+| **GitHub Issues** | [github.com/apache/hertzbeat/issues](https://github.com/apache/hertzbeat/issues) |
+| **WeChat group** | Add WeChat account `ahertzbeat` to be added to the group. |
+
+HertzBeat follows the [Apache Software Foundation Code of Conduct](https://www.apache.org/foundation/policies/conduct.html) and the [Apache contributor guidelines](https://www.apache.org/dev/contributors.html).
+
+## Becoming a committer
+
+Active contributors who demonstrate sustained quality contributions to the project are eligible to become Committers. There is no formal application process — the existing PMC members will nominate you when your contributions merit it. The best path is to stay active, help others, and keep contributing.

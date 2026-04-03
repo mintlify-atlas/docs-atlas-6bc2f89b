@@ -1,0 +1,157 @@
+---
+title: "Alert Rules"
+description: "Configure threshold-based alert rules in HertzBeat to detect anomalies in real time or on a schedule."
+---
+
+Alert rules define the conditions under which HertzBeat generates an alert. Each rule evaluates an expression against collected metric or log data, and produces a `SingleAlert` when the condition is met.
+
+## Evaluation modes
+
+HertzBeat supports two evaluation modes, controlled by the `type` field on an `AlertDefine`.
+
+| Type | Description |
+|------|-------------|
+| `realtime_metric` | Evaluates the expression each time a metric sample is collected. Triggers immediately when the condition is met for the required number of consecutive samples. |
+| `periodic_metric` | Evaluates the expression on a schedule (configured via `period`). Useful for aggregated conditions such as average CPU over 5 minutes. |
+| `realtime_log` | Evaluates the expression against log entries as they arrive. |
+| `periodic_log` | Evaluates the expression against log entries on a schedule. |
+
+<Note>
+For `periodic_metric` and `periodic_log` rules, the `period` field sets the evaluation window in seconds (e.g., `300` for 5 minutes). The datasource executor must be running and available — check its status at **GET /api/alert/define/datasource/status**.
+</Note>
+
+## Alert rule fields
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | Yes | Human-readable rule name, max 100 characters. |
+| `type` | string | Yes | Evaluation mode: `realtime_metric`, `periodic_metric`, `realtime_log`, or `periodic_log`. |
+| `expr` | string | Yes | Threshold expression evaluated against the data source. Max 2048 characters. |
+| `period` | integer | Conditional | Evaluation window or schedule interval in seconds. Required for `periodic_*` types. |
+| `times` | integer | No | Number of consecutive evaluations that must satisfy the expression before an alert fires. Defaults to `1`. |
+| `datasource` | string | No | Data source type, e.g. `PROMETHEUS`. |
+| `labels` | map | No | Key-value labels attached to every alert produced by this rule (e.g., `priority: critical`, `env: prod`). |
+| `annotations` | map | No | Descriptive key-value pairs, e.g. `summary`, `runbook_url`. |
+| `template` | string | No | Go-template string for alert content. Supports `$labels` and `$value` variables. |
+| `enable` | boolean | No | Whether the rule is active. Defaults to `true`. |
+
+## Expression syntax
+
+Expressions are evaluated as boolean conditions. The expression is satisfied when it evaluates to `true`.
+
+### Comparison operators
+
+| Operator | Meaning |
+|----------|---------|
+| `>` | Greater than |
+| `>=` | Greater than or equal to |
+| `<` | Less than |
+| `<=` | Less than or equal to |
+| `==` | Equal |
+| `!=` | Not equal |
+
+### Logical operators
+
+| Operator | Meaning |
+|----------|---------|
+| `&&` | Logical AND |
+| `\|\|` | Logical OR |
+| `!` | Logical NOT |
+
+### Expression examples
+
+```text
+responseTime > 3000
+usage > 90 && inode_usage > 85
+status != 200
+rate(http_requests_total[5m]) > 100
+```
+
+<Tip>
+Use the expression preview endpoint to test an expression before saving a rule:
+
+```http
+GET /api/alert/define/preview/{datasource}?type=realtime_metric&expr=usage>90
+```
+
+Returns the current query result or an error if the expression is invalid.
+</Tip>
+
+## Severity levels
+
+Severity is conveyed through the `labels` map. Set the `priority` label to one of the following values:
+
+| Value | Meaning |
+|-------|---------|
+| `critical` | Immediate action required. Service is down or severely degraded. |
+| `warning` | Elevated condition that requires attention before it becomes critical. |
+| `info` | Informational. No immediate action required. |
+
+Example labels object:
+
+```json
+{
+  "priority": "critical",
+  "env": "production",
+  "team": "platform"
+}
+```
+
+## Alert lifecycle
+
+An alert produced by a rule moves through the following states:
+
+```
+Pending → Firing → Resolved
+```
+
+| State | Description |
+|-------|-------------|
+| **Pending** | The expression has been satisfied at least once but `times` consecutive evaluations have not yet been reached. |
+| **Firing** (`firing`) | The expression has been satisfied for `times` consecutive evaluations. Notifications are dispatched. |
+| **Resolved** (`resolved`) | The condition is no longer satisfied. A resolution notification is dispatched if the rule previously fired. |
+
+The `status` field on a `SingleAlert` holds the string `firing` or `resolved`.
+
+## Creating an alert rule
+
+<Steps>
+  <Step title="Navigate to alert rules">
+    In the HertzBeat dashboard, go to **Alerting → Alert Rules** and click **Add Rule**.
+  </Step>
+  <Step title="Set the rule name and type">
+    Enter a descriptive **Name** (e.g., `high_cpu_usage`). Select the **Type**: choose **Real-time metric** for immediate evaluation or **Periodic metric** for scheduled evaluation.
+
+    If you choose a periodic type, set the **Period** (in seconds) for the evaluation window.
+  </Step>
+  <Step title="Write the expression">
+    Enter the threshold expression in the **Expression** field, for example:
+
+    ```text
+    usage > 90
+    ```
+
+    Click **Preview** to validate the expression against live data before saving.
+  </Step>
+  <Step title="Configure trigger count">
+    Set **Trigger Count** (`times`) to the number of consecutive evaluations that must satisfy the expression before an alert fires. A value of `3` prevents alerting on transient spikes.
+  </Step>
+  <Step title="Set labels and severity">
+    Add labels to classify the alert. At minimum, set `priority` to `critical`, `warning`, or `info`.
+
+    Optionally add `annotations` such as a `summary` or `runbook_url`.
+  </Step>
+  <Step title="Save and enable">
+    Ensure the **Enable** toggle is on and click **Save**. The rule immediately starts evaluating incoming data.
+  </Step>
+</Steps>
+
+## Managing rules via API
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/alert/define` | Create a new alert rule. |
+| `PUT` | `/api/alert/define` | Update an existing alert rule. |
+| `GET` | `/api/alert/define/{id}` | Retrieve a rule by ID. |
+| `DELETE` | `/api/alert/define/{id}` | Delete a rule by ID. |
+| `GET` | `/api/alert/define/preview/{datasource}` | Preview the result of an expression against a datasource. |

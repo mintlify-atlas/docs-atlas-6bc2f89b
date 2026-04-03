@@ -1,0 +1,340 @@
+---
+title: "Configuring Storage Backends"
+description: "Step-by-step configuration reference for every HertzBeat history storage backend: DuckDB, VictoriaMetrics, IoTDB, TDengine, GreptimeDB, InfluxDB, QuestDB, and Doris."
+---
+
+HertzBeat stores historical metrics in a pluggable time-series backend. All backends are configured under `warehouse.store` in `application.yml`.
+
+<Warning>
+Only one history storage backend can have `enabled: true` at a time. Enabling multiple backends simultaneously will cause a startup error.
+</Warning>
+
+When you switch backends, historical data collected by the previous backend is **not migrated**. Trend charts will show no history until new data accumulates in the new backend.
+
+---
+
+## DuckDB (default)
+
+DuckDB is an embedded SQL OLAP database that ships with HertzBeat. It requires no external process or infrastructure, making it the simplest option for getting started or running a single-node deployment.
+
+```yaml
+warehouse:
+  store:
+    duckdb:
+      enabled: true
+      # Maximum age of history records before they are purged
+      expire-time: 90d
+      # Path to the DuckDB database file (relative to the working directory)
+      store-path: data/history.duckdb
+```
+
+**Configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `enabled` | Activate this backend | `true` |
+| `expire-time` | Retention period. Records older than this value are deleted. Accepts duration strings such as `30d`, `180d`. | `90d` |
+| `store-path` | File path for the DuckDB database. Relative paths are resolved from the HertzBeat working directory. | `data/history.duckdb` |
+
+**Considerations:**
+- Not suitable for clustered or high-availability deployments — the DuckDB file cannot be shared across multiple HertzBeat processes.
+- No external service to manage or monitor.
+- Suitable for development, evaluation, and low-traffic single-node production deployments.
+
+---
+
+## VictoriaMetrics
+
+VictoriaMetrics is a high-performance, cost-efficient time-series database. It is the recommended backend for production deployments. HertzBeat supports both standalone and cluster modes.
+
+<Tabs>
+  <Tab title="Standalone">
+    ```yaml
+    warehouse:
+      store:
+        duckdb:
+          enabled: false
+        victoria-metrics:
+          enabled: true
+          url: http://localhost:8428
+          username: root
+          password: root
+          insert:
+            buffer-size: 100
+            flush-interval: 3
+            compression:
+              enabled: false
+          cluster:
+            enabled: false
+    ```
+  </Tab>
+  <Tab title="Cluster">
+    ```yaml
+    warehouse:
+      store:
+        duckdb:
+          enabled: false
+        victoria-metrics:
+          # Set standalone enabled: false when using cluster mode
+          enabled: false
+          insert:
+            buffer-size: 100
+            flush-interval: 3
+          cluster:
+            enabled: true
+            select:
+              url: http://localhost:8481
+              username: root
+              password: root
+            insert:
+              url: http://localhost:8480
+              username: root
+              password: root
+              buffer-size: 1000
+              flush-interval: 3
+    ```
+  </Tab>
+</Tabs>
+
+**Configuration fields:**
+
+| Field | Description |
+|---|---|
+| `url` | VictoriaMetrics HTTP endpoint (standalone mode) |
+| `username` / `password` | Credentials for the VictoriaMetrics instance |
+| `insert.buffer-size` | Number of metrics to buffer before flushing to VictoriaMetrics |
+| `insert.flush-interval` | Flush interval in seconds |
+| `insert.compression.enabled` | Enable HTTP compression for write requests |
+| `cluster.enabled` | Enable cluster mode |
+| `cluster.select.url` | vmselect HTTP endpoint (cluster mode) |
+| `cluster.insert.url` | vminsert HTTP endpoint (cluster mode) |
+
+**Considerations:**
+- Run the standalone binary (`victoria-metrics`) or the cluster components (`vmstorage`, `vminsert`, `vmselect`) before starting HertzBeat.
+- Data retention is managed in VictoriaMetrics using its `-retentionPeriod` flag, not in HertzBeat configuration.
+- Cluster mode offers horizontal scaling and high availability.
+
+---
+
+## TDengine
+
+TDengine is a time-series database optimized for IoT and monitoring workloads.
+
+```yaml
+warehouse:
+  store:
+    duckdb:
+      enabled: false
+    td-engine:
+      enabled: true
+      driver-class-name: com.taosdata.jdbc.rs.RestfulDriver
+      url: jdbc:TAOS-RS://localhost:6041/hertzbeat
+      username: root
+      password: taosdata
+```
+
+**Configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `driver-class-name` | TDengine JDBC driver class | `com.taosdata.jdbc.rs.RestfulDriver` |
+| `url` | JDBC connection URL. Replace `localhost:6041` with your TDengine host and port. The database name (`hertzbeat`) must exist. | — |
+| `username` | TDengine username | `root` |
+| `password` | TDengine password | `taosdata` |
+
+**Considerations:**
+- Create the target database in TDengine before starting HertzBeat.
+- The RESTful driver (`TAOS-RS`) does not require the native TDengine client libraries.
+
+---
+
+## GreptimeDB
+
+GreptimeDB is a cloud-native distributed time-series database supporting both gRPC and HTTP protocols.
+
+```yaml
+warehouse:
+  store:
+    duckdb:
+      enabled: false
+    greptime:
+      enabled: true
+      grpc-endpoints: localhost:4001
+      http-endpoint: http://localhost:4000
+      # Create this database in GreptimeDB if you use a non-default name
+      database: public
+      username: greptime
+      password: greptime
+```
+
+**Configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `grpc-endpoints` | gRPC endpoint for data ingestion | `localhost:4001` |
+| `http-endpoint` | HTTP endpoint for queries | `http://localhost:4000` |
+| `database` | Target database name. Must exist before HertzBeat starts. | `public` |
+| `username` / `password` | GreptimeDB credentials | `greptime` / `greptime` |
+
+---
+
+## IoTDB
+
+Apache IoTDB is a time-series database designed for IoT scenarios with high write throughput.
+
+```yaml
+warehouse:
+  store:
+    duckdb:
+      enabled: false
+    iot-db:
+      enabled: true
+      host: 127.0.0.1
+      rpc-port: 6667
+      username: root
+      password: root
+      query-timeout-in-ms: -1
+      # Data retention in milliseconds. Default is 7776000000 (90 days). Use -1 for no expiry.
+      expire-time: '7776000000'
+```
+
+**Configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `host` | IoTDB host | `127.0.0.1` |
+| `rpc-port` | IoTDB RPC port | `6667` |
+| `username` / `password` | IoTDB credentials | `root` / `root` |
+| `query-timeout-in-ms` | Query timeout in milliseconds. `-1` disables the timeout. | `-1` |
+| `expire-time` | Retention in milliseconds. `7776000000` = 90 days. `-1` = never expire. | `7776000000` |
+
+---
+
+## InfluxDB
+
+InfluxDB is a widely adopted time-series database with a broad ecosystem of integrations.
+
+```yaml
+warehouse:
+  store:
+    duckdb:
+      enabled: false
+    influxdb:
+      enabled: true
+      server-url: http://127.0.0.1:8086
+      username: root
+      password: root
+      expire-time: '30d'
+      replication: 1
+```
+
+**Configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `server-url` | InfluxDB HTTP URL | `http://127.0.0.1:8086` |
+| `username` / `password` | InfluxDB credentials | `root` / `root` |
+| `expire-time` | Retention duration string, e.g. `30d`, `90d` | `30d` |
+| `replication` | Number of data replicas | `1` |
+
+---
+
+## QuestDB
+
+QuestDB is a high-performance time-series database with a PostgreSQL-compatible query interface.
+
+```yaml
+warehouse:
+  store:
+    duckdb:
+      enabled: false
+    questdb:
+      enabled: true
+      url: localhost:9000
+      username: admin
+      password: quest
+```
+
+**Configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `url` | QuestDB host and port (HTTP interface) | `localhost:9000` |
+| `username` / `password` | QuestDB credentials | `admin` / `quest` |
+
+---
+
+## Doris
+
+Apache Doris is an OLAP database engine that supports large-scale analytical queries. It offers two write modes: JDBC (for small to medium scale) and Stream Load (for high throughput).
+
+```yaml
+warehouse:
+  store:
+    duckdb:
+      enabled: false
+    doris:
+      enabled: true
+      url: jdbc:mysql://127.0.0.1:9030
+      username: root
+      password:
+      table-config:
+        enable-partition: false
+        partition-time-unit: DAY
+        partition-retention-days: 30
+        partition-future-days: 3
+        buckets: 8
+        replication-num: 1
+      pool-config:
+        minimum-idle: 5
+        maximum-pool-size: 20
+        connection-timeout: 30000
+      write-config:
+        write-mode: jdbc     # jdbc | stream
+        batch-size: 1000
+        flush-interval: 5
+        stream-load-config:
+          http-port: :8030
+          timeout: 60
+          max-bytes-per-batch: 10485760
+          redirect-policy: ""
+```
+
+**Table configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `enable-partition` | Enable time-based table partitioning | `false` |
+| `partition-time-unit` | Partition granularity: `DAY`, `MONTH`, etc. | `DAY` |
+| `partition-retention-days` | Number of days to retain historical partitions | `30` |
+| `partition-future-days` | Number of future partitions to pre-create | `3` |
+| `buckets` | Number of hash buckets per partition | `8` |
+| `replication-num` | Number of data replicas | `1` |
+
+**Write configuration fields:**
+
+| Field | Description | Default |
+|---|---|---|
+| `write-mode` | `jdbc` for small/medium scale; `stream` for high-throughput ingestion | `jdbc` |
+| `batch-size` | Rows per JDBC batch | `1000` |
+| `flush-interval` | Flush interval in seconds | `5` |
+| `stream-load-config.http-port` | Doris FE HTTP port for Stream Load API | `:8030` |
+| `stream-load-config.timeout` | Stream Load timeout in seconds | `60` |
+| `stream-load-config.max-bytes-per-batch` | Max batch size in bytes | `10485760` (10 MB) |
+
+---
+
+## Performance considerations
+
+| Backend | Write throughput | Query performance | Operational complexity |
+|---|---|---|---|
+| DuckDB | Low–medium | Good for single-node | None |
+| VictoriaMetrics | Very high | Very fast | Low (single binary) |
+| IoTDB | High | Good | Medium |
+| TDengine | High | Good | Medium |
+| GreptimeDB | High | Good | Medium |
+| InfluxDB | High | Good | Medium |
+| QuestDB | Very high | Very fast | Low |
+| Doris | High (stream mode) | Excellent for analytics | High |
+
+For most production deployments, **VictoriaMetrics** standalone mode provides the best balance of performance, simplicity, and scalability.

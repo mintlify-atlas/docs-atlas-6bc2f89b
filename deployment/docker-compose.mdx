@@ -1,0 +1,439 @@
+---
+title: "Deploy with Docker Compose"
+description: "Deploy Apache HertzBeat together with a relational database and a time-series database using Docker Compose."
+---
+
+Docker Compose deployments bring up a complete HertzBeat stack in a single command: HertzBeat itself, a relational database (PostgreSQL or MySQL/MariaDB) for configuration and alert storage, and a time-series database for metrics history.
+
+<Tip>
+  The recommended combination for production is **PostgreSQL + GreptimeDB** for the best performance and stability.
+</Tip>
+
+## Available configurations
+
+| Configuration | Relational DB | Time-series DB |
+|---------------|---------------|----------------|
+| `hertzbeat-postgresql-greptimedb` (recommended) | PostgreSQL 15 | GreptimeDB v0.14 |
+| `hertzbeat-postgresql-victoria-metrics` | PostgreSQL 15 | VictoriaMetrics v1.95 |
+| `hertzbeat-mysql-victoria-metrics` | MariaDB 11.7 | VictoriaMetrics v1.95 |
+| `hertzbeat-mysql-iotdb` | MariaDB 11.7 | Apache IoTDB 1.2 |
+| `hertzbeat-mysql-tdengine` | MariaDB 11.7 | TDengine 3.2 |
+
+## Prerequisites
+
+- [Docker](https://docs.docker.com/get-docker/) 20.10 or later.
+- [Docker Compose](https://docs.docker.com/compose/install/) v2 or later (`docker compose` command).
+
+## Steps
+
+<Steps>
+  <Step title="Download the compose files">
+    Clone or download the HertzBeat repository, then navigate to the configuration directory you want:
+
+    ```shell
+    git clone https://github.com/apache/hertzbeat.git
+    cd hertzbeat/script/docker-compose
+    ```
+
+    Choose a subdirectory based on your preferred database stack. The steps below use `hertzbeat-postgresql-greptimedb` as the example.
+
+    ```shell
+    cd hertzbeat-postgresql-greptimedb
+    ```
+  </Step>
+
+  <Step title="Review and configure">
+    Each configuration directory contains:
+
+    ```
+    hertzbeat-postgresql-greptimedb/
+    ├── conf/
+    │   ├── application.yml   # HertzBeat configuration (pre-configured for this stack)
+    │   ├── sureness.yml      # Authentication configuration
+    │   └── sql/              # Database initialisation scripts
+    ├── ext-lib/              # Place external JDBC drivers here if needed
+    └── docker-compose.yaml
+    ```
+
+    The `conf/application.yml` file is already wired to talk to the databases defined in `docker-compose.yaml`. Edit it to change passwords, retention periods, or other settings before starting the stack.
+
+    <Note>
+      MySQL, MariaDB, OceanBase, and TiDB SQL query metrics work without placing a JDBC driver in `ext-lib` — the built-in MySQL-compatible query engine is used automatically. If you place `mysql-connector-j` in `ext-lib`, HertzBeat will prefer JDBC after restart. Oracle and DB2 still require their JDBC driver jars in `ext-lib`.
+    </Note>
+  </Step>
+
+  <Step title="Start the stack">
+    ```shell
+    docker compose up -d
+    ```
+
+    Docker Compose pulls the required images and starts all services. HertzBeat waits for the databases to pass their health checks before it starts.
+
+    Check that all containers are running:
+
+    ```shell
+    docker compose ps
+    ```
+  </Step>
+
+  <Step title="Open the dashboard">
+    Navigate to [http://localhost:1157](http://localhost:1157) in your browser.
+
+    Log in with the default credentials:
+
+    | Field | Value |
+    |-------|-------|
+    | Username | `admin` |
+    | Password | `hertzbeat` |
+
+    <Warning>Change the default password immediately after your first login.</Warning>
+  </Step>
+</Steps>
+
+## Example compose files
+
+<Tabs>
+  <Tab title="PostgreSQL + GreptimeDB (recommended)">
+    ```yaml
+    version: "3.7"
+
+    networks:
+      hertzbeat:
+        driver: bridge
+    volumes:
+      greptime-tsdb-data:
+    services:
+      postgres:
+        image: postgres:15
+        container_name: compose-postgresql
+        hostname: postgresql
+        restart: always
+        healthcheck:
+          test: [ "CMD", "pg_isready" ]
+          interval: 10s
+          timeout: 5s
+          retries: 5
+          start_period: 30s
+        ports:
+          - '15432:5432'
+        environment:
+          POSTGRES_USER: root
+          POSTGRES_PASSWORD: 123456
+          TZ: Asia/Shanghai
+          PGDATA: /var/lib/postgresql/data/pgdata
+        volumes:
+          - ./dbdata/pgdata:/var/lib/postgresql/data
+          - ./conf/sql:/docker-entrypoint-initdb.d/
+        networks:
+          - hertzbeat
+
+      greptime:
+        image: greptime/greptimedb:v0.14.3
+        container_name: compose-greptimedb
+        hostname: greptime
+        restart: always
+        healthcheck:
+          test: [ "CMD", "curl", "-f", "http://localhost:4000/health" ]
+          interval: 10s
+          retries: 5
+          timeout: 5s
+          start_period: 30s
+        environment:
+            TZ: Asia/Shanghai
+        ports:
+          - "14000:4000"
+          - "14001:4001"
+          - "14002:4002"
+          - "14003:4003"
+        volumes:
+          - greptime-tsdb-data:/greptimedb_data
+        command:
+          - "standalone"
+          - "start"
+          - "--user-provider=static_user_provider:cmd:greptime=greptime"
+          - "--http-addr"
+          - "0.0.0.0:4000"
+          - "--rpc-bind-addr"
+          - "0.0.0.0:4001"
+          - "--mysql-addr"
+          - "0.0.0.0:4002"
+          - "--postgres-addr"
+          - "0.0.0.0:4003"
+          - "--data-home=/greptimedb_data"
+        networks:
+          - hertzbeat
+
+      hertzbeat:
+        image: apache/hertzbeat:1.8.0
+        container_name: compose-hertzbeat
+        hostname: hertzbeat
+        restart: always
+        environment:
+          HERTZBEAT_COLLECTOR_MYSQL_QUERY_ENGINE: auto
+          TZ: Asia/Shanghai
+          LANG: zh_CN.UTF-8
+        depends_on:
+          postgres:
+            condition: service_healthy
+          greptime:
+            condition: service_healthy
+        volumes:
+          - ./conf/application.yml:/opt/hertzbeat/config/application.yml
+          - ./conf/sureness.yml:/opt/hertzbeat/config/sureness.yml
+          - ./logs:/opt/hertzbeat/logs
+          - ./ext-lib:/opt/hertzbeat/ext-lib
+        ports:
+          - "1157:1157"
+          - "1158:1158"
+        networks:
+          - hertzbeat
+    ```
+  </Tab>
+  <Tab title="PostgreSQL + VictoriaMetrics">
+    ```yaml
+    version: "3.7"
+
+    networks:
+      hertzbeat:
+        driver: bridge
+
+    services:
+      postgres:
+        image: postgres:15
+        container_name: compose-postgresql
+        hostname: postgresql
+        restart: always
+        healthcheck:
+          test: [ "CMD", "pg_isready" ]
+          interval: 10s
+          timeout: 5s
+          retries: 5
+          start_period: 30s
+        ports:
+          - '15432:5432'
+        environment:
+          POSTGRES_USER: root
+          POSTGRES_PASSWORD: 123456
+          TZ: Asia/Shanghai
+          PGDATA: /var/lib/postgresql/data/pgdata
+        volumes:
+          - ./dbdata/pgdata:/var/lib/postgresql/data
+          - ./conf/sql:/docker-entrypoint-initdb.d/
+        networks:
+          - hertzbeat
+
+      victoria-metrics:
+        image: victoriametrics/victoria-metrics:v1.95.1
+        container_name: compose-victoria-metrics
+        hostname: victoria-metrics
+        restart: always
+        healthcheck:
+          test: ["CMD", "wget", "-q", "-O", "-", "http://victoria-metrics:8428/-/healthy"]
+          interval: 10s
+          retries: 5
+          timeout: 5s
+          start_period: 30s
+        environment:
+          TZ: Asia/Shanghai
+        ports:
+          - "18428:8428"
+        volumes:
+          - ./dbdata/tsdbdata:/victoria-metrics-data
+        networks:
+          - hertzbeat
+
+      hertzbeat:
+        image: apache/hertzbeat:1.8.0
+        container_name: compose-hertzbeat
+        hostname: hertzbeat
+        restart: always
+        environment:
+          HERTZBEAT_COLLECTOR_MYSQL_QUERY_ENGINE: auto
+          TZ: Asia/Shanghai
+          LANG: zh_CN.UTF-8
+        depends_on:
+          postgres:
+            condition: service_healthy
+          victoria-metrics:
+            condition: service_healthy
+        volumes:
+          - ./conf/application.yml:/opt/hertzbeat/config/application.yml
+          - ./conf/sureness.yml:/opt/hertzbeat/config/sureness.yml
+          - ./logs:/opt/hertzbeat/logs
+          - ./ext-lib:/opt/hertzbeat/ext-lib
+        ports:
+          - "1157:1157"
+          - "1158:1158"
+        networks:
+          - hertzbeat
+    ```
+  </Tab>
+  <Tab title="MySQL + VictoriaMetrics">
+    ```yaml
+    version: "3.7"
+
+    networks:
+      hertzbeat:
+        driver: bridge
+
+    services:
+      mysql:
+        image: mariadb:11.7
+        container_name: compose-mysql
+        hostname: mysql
+        restart: always
+        healthcheck:
+          test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+          interval: 10s
+          retries: 5
+          start_period: 30s
+        ports:
+          - '13306:3306'
+        environment:
+          TZ: Asia/Shanghai
+          MARIADB_ROOT_PASSWORD: 123456
+        volumes:
+          - ./dbdata/mysqldata:/var/lib/mysql/
+          - ./conf/sql:/docker-entrypoint-initdb.d/
+        networks:
+          - hertzbeat
+
+      victoria-metrics:
+        image: victoriametrics/victoria-metrics:v1.95.1
+        container_name: compose-victoria-metrics
+        hostname: victoria-metrics
+        restart: always
+        healthcheck:
+          test: ["CMD", "wget", "-q", "-O", "-", "http://victoria-metrics:8428/-/healthy"]
+          interval: 10s
+          retries: 5
+          timeout: 5s
+          start_period: 30s
+        environment:
+          TZ: Asia/Shanghai
+        ports:
+          - "18428:8428"
+        volumes:
+          - ./dbdata/tsdbdata:/victoria-metrics-data
+        networks:
+          - hertzbeat
+
+      hertzbeat:
+        image: apache/hertzbeat:1.8.0
+        container_name: compose-hertzbeat
+        hostname: hertzbeat
+        restart: always
+        environment:
+          HERTZBEAT_COLLECTOR_MYSQL_QUERY_ENGINE: auto
+          TZ: Asia/Shanghai
+          LANG: zh_CN.UTF-8
+        depends_on:
+          mysql:
+            condition: service_healthy
+          victoria-metrics:
+            condition: service_healthy
+        volumes:
+          - ./conf/application.yml:/opt/hertzbeat/config/application.yml
+          - ./conf/sureness.yml:/opt/hertzbeat/config/sureness.yml
+          - ./ext-lib:/opt/hertzbeat/ext-lib
+          - ./logs:/opt/hertzbeat/logs
+        ports:
+          - "1157:1157"
+          - "1158:1158"
+        networks:
+          - hertzbeat
+    ```
+  </Tab>
+  <Tab title="MySQL + IoTDB">
+    ```yaml
+    version: "3.7"
+
+    networks:
+      hertzbeat:
+        driver: bridge
+
+    services:
+      mysql:
+        image: mariadb:11.7
+        container_name: compose-mysql
+        hostname: mysql
+        restart: always
+        healthcheck:
+          test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+          interval: 10s
+          retries: 5
+          start_period: 30s
+        ports:
+          - '13306:3306'
+        environment:
+          TZ: Asia/Shanghai
+          MARIADB_ROOT_PASSWORD: 123456
+        volumes:
+          - ./dbdata/mysqldata:/var/lib/mysql/
+          - ./conf/sql:/docker-entrypoint-initdb.d/
+        networks:
+          - hertzbeat
+
+      iotdb:
+        image: apache/iotdb:1.2.2-standalone
+        container_name: compose-iotdb
+        hostname: iotdb
+        restart: always
+        healthcheck:
+          test: ["CMD", "ls", "/iotdb/data"]
+          interval: 10s
+          retries: 5
+          timeout: 5s
+          start_period: 30s
+        environment:
+          TZ: Asia/Shanghai
+        ports:
+          - "18181:8181"
+          - "16667:6667"
+        volumes:
+          - ./dbdata/iotdbdata:/iotdb/data
+        networks:
+          - hertzbeat
+
+      hertzbeat:
+        image: apache/hertzbeat:1.8.0
+        container_name: compose-hertzbeat
+        hostname: hertzbeat
+        restart: always
+        environment:
+          HERTZBEAT_COLLECTOR_MYSQL_QUERY_ENGINE: auto
+          TZ: Asia/Shanghai
+          LANG: zh_CN.UTF-8
+        depends_on:
+          mysql:
+            condition: service_healthy
+          iotdb:
+            condition: service_healthy
+        volumes:
+          - ./conf/application.yml:/opt/hertzbeat/config/application.yml
+          - ./conf/sureness.yml:/opt/hertzbeat/config/sureness.yml
+          - ./ext-lib:/opt/hertzbeat/ext-lib
+          - ./logs:/opt/hertzbeat/logs
+        ports:
+          - "1157:1157"
+          - "1158:1158"
+        networks:
+          - hertzbeat
+    ```
+  </Tab>
+</Tabs>
+
+## Stopping and removing the stack
+
+```shell
+# Stop all containers but keep volumes
+docker compose down
+
+# Stop and remove all volumes (deletes all data)
+docker compose down -v
+```
+
+## Next steps
+
+- To scale out with additional collector nodes, see [Collector Cluster](/deployment/collector-cluster).
+- To deploy on Kubernetes, see [Deploy on Kubernetes](/deployment/kubernetes).

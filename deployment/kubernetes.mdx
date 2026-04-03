@@ -1,0 +1,125 @@
+---
+title: "Deploy on Kubernetes"
+description: "Deploy Apache HertzBeat on a Kubernetes cluster using the official Helm chart."
+---
+
+The official HertzBeat Helm chart installs a complete HertzBeat stack — including the manager, one or more collectors, and optional database dependencies — into your Kubernetes cluster.
+
+The chart is published on [Artifact Hub](https://artifacthub.io/packages/helm/hertzbeat/hertzbeat).
+
+## Prerequisites
+
+- A Kubernetes cluster (1.21+).
+- [Helm](https://helm.sh/docs/intro/install/) v3 installed and configured to talk to your cluster.
+- Sufficient cluster resources for HertzBeat and its dependencies.
+
+## Installation
+
+<Steps>
+  <Step title="Add the HertzBeat Helm repository">
+    ```shell
+    helm repo add hertzbeat https://charts.hertzbeat.com
+    helm repo update
+    ```
+  </Step>
+
+  <Step title="Install the chart">
+    Install with the release name `hertzbeat` into the `monitoring` namespace (create the namespace if it does not exist):
+
+    ```shell
+    helm install hertzbeat hertzbeat/hertzbeat \
+      --namespace monitoring \
+      --create-namespace
+    ```
+
+    To install a specific chart version:
+
+    ```shell
+    helm install hertzbeat hertzbeat/hertzbeat \
+      --namespace monitoring \
+      --create-namespace \
+      --version <chart-version>
+    ```
+  </Step>
+
+  <Step title="Verify the deployment">
+    ```shell
+    kubectl get pods -n monitoring
+    ```
+
+    Wait until all pods reach the `Running` state.
+  </Step>
+
+  <Step title="Access the dashboard">
+    By default, the dashboard service is not exposed externally. Forward the port to your local machine to access it:
+
+    ```shell
+    kubectl port-forward svc/hertzbeat 1157:1157 -n monitoring
+    ```
+
+    Then open [http://localhost:1157](http://localhost:1157) in your browser and log in with the default credentials:
+
+    | Field | Value |
+    |-------|-------|
+    | Username | `admin` |
+    | Password | `hertzbeat` |
+
+    <Warning>Change the default password immediately after your first login.</Warning>
+  </Step>
+</Steps>
+
+## Configuration via values.yaml
+
+Customise the deployment by overriding chart values. Fetch the default values file to use as a starting point:
+
+```shell
+helm show values hertzbeat/hertzbeat > values.yaml
+```
+
+Edit `values.yaml` for your environment, then apply it during install or upgrade:
+
+```shell
+# Install with custom values
+helm install hertzbeat hertzbeat/hertzbeat \
+  --namespace monitoring \
+  --create-namespace \
+  -f values.yaml
+
+# Upgrade an existing release
+helm upgrade hertzbeat hertzbeat/hertzbeat \
+  --namespace monitoring \
+  -f values.yaml
+```
+
+Common values to configure include:
+
+- **Replica counts** for the manager and collector deployments.
+- **Ingress** settings to expose the dashboard externally.
+- **Persistent volume** claims for data directories.
+- **External database** connection details if you are bringing your own PostgreSQL or MySQL.
+- **Time-series database** endpoint for metrics history storage.
+
+Refer to the full values reference on [Artifact Hub](https://artifacthub.io/packages/helm/hertzbeat/hertzbeat) for all available options.
+
+## Collector cluster on Kubernetes
+
+The Helm chart supports running multiple collector replicas for horizontal scaling. Increase the collector replica count in `values.yaml`:
+
+```yaml
+collector:
+  replicaCount: 3
+```
+
+Each collector pod connects back to the HertzBeat manager over port `1158` automatically. Once registered, the collectors appear in the HertzBeat dashboard under the collector management view.
+
+For isolated network monitoring (cloud-edge mode), deploy a separate collector in a different cluster or namespace and point it at the manager's external address. See [Collector Cluster](/deployment/collector-cluster) for the full configuration reference.
+
+## Uninstalling
+
+```shell
+helm uninstall hertzbeat --namespace monitoring
+```
+
+<Note>
+  Persistent volume claims are not deleted automatically by `helm uninstall`. Remove them manually if you want to reclaim the storage.
+</Note>

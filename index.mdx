@@ -1,97 +1,86 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Apache HertzBeat"
+description: "AI-powered, agentless real-time observability. Unify metrics, logs, alerting, and notifications in a single self-hosted platform."
 ---
 
-## Setting up
+Apache HertzBeat is an open source observability platform that monitors your entire stack — websites, databases, servers, middleware, cloud-native infrastructure, and network devices — without deploying any agents. Configure monitoring by writing YAML templates, set flexible alert thresholds, and receive notifications across 10+ channels.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Deploy HertzBeat via Docker and monitor your first service in under 5 minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Architecture" icon="diagram-project" href="/architecture">
+    Understand how HertzBeat's collector, manager, alerter, and warehouse components work together.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Add a Monitor" icon="gauge" href="/monitoring/add-monitor">
+    Connect your first service and start collecting metrics from 140+ built-in templates.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Set Up Alerts" icon="bell" href="/alerting/alert-rules">
+    Define real-time and periodic threshold rules to get notified when things go wrong.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What HertzBeat monitors
 
-Everything you need to create world-class documentation.
+HertzBeat ships with 140+ monitoring templates covering every layer of your stack.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="Web & APIs" icon="globe">
+    HTTP endpoints, SSL certificates, DNS, port availability, sitemap validation
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Databases" icon="database">
+    MySQL, PostgreSQL, Redis, MongoDB, Elasticsearch, ClickHouse, Oracle, and more
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Operating Systems" icon="server">
+    Linux, Windows, macOS, and major distributions via SSH or SNMP
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="Middleware" icon="layer-group">
+    Kafka, RabbitMQ, Zookeeper, Tomcat, Nginx, Flink, Hadoop, Spark
   </Card>
-</Columns>
+  <Card title="Cloud Native" icon="cloud">
+    Kubernetes, Docker, and cloud-native services
+  </Card>
+  <Card title="Network Devices" icon="network-wired">
+    Cisco, Huawei, HP, and TP-Link switches via SNMP
+  </Card>
+</CardGroup>
 
-## Need inspiration?
+## Core capabilities
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Deploy in one command">
+    Run HertzBeat locally or in production with a single Docker command. No agents to install on monitored hosts.
+  </Step>
+  <Step title="Add monitors from 140+ templates">
+    Choose from built-in templates or write your own YAML template to monitor any service using HTTP, SSH, SNMP, JDBC, JMX, Prometheus, and more.
+  </Step>
+  <Step title="Configure alert rules">
+    Set real-time or periodic threshold rules with grouping, silencing, inhibition, and convergence built in.
+  </Step>
+  <Step title="Get notified your way">
+    Route alerts to Email, Slack, Discord, Telegram, DingTalk, WeChat, SMS, Webhook, or custom channels.
+  </Step>
+</Steps>
+
+## Explore the platform
+
+<CardGroup cols={2}>
+  <Card title="Deployment options" icon="docker" href="/deployment/docker">
+    Docker, binary package, Docker Compose, Kubernetes Helm — deploy the way that works for you.
+  </Card>
+  <Card title="Monitoring templates" icon="file-code" href="/monitoring/monitor-templates">
+    Browse and customize the 140+ built-in YAML templates, or author your own.
+  </Card>
+  <Card title="AI features" icon="brain" href="/ai/overview">
+    Chat with your observability data, automate incident runbooks, and integrate with AI tools via MCP.
+  </Card>
+  <Card title="Status pages" icon="circle-check" href="/monitoring/status-page">
+    Build public or internal status pages to communicate service health to your users.
+  </Card>
+  <Card title="Custom templates" icon="pencil" href="/developer/custom-template">
+    Write YAML monitoring templates for any service using HertzBeat's flexible protocol configuration.
+  </Card>
+  <Card title="Plugin system" icon="puzzle-piece" href="/developer/plugin-overview">
+    Extend HertzBeat with custom data processing logic and alerting integrations.
+  </Card>
+</CardGroup>

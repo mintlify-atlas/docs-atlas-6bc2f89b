@@ -1,80 +1,141 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick Start"
+description: "Deploy HertzBeat with Docker and monitor your first service in under five minutes."
 ---
 
-## Get started in three steps
-
-Get your documentation site running locally and make your first customization.
-
-### Step 1: Set up your local environment
-
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
-
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
-
-<CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+This guide takes you from zero to a running HertzBeat instance with an active monitor, alert rule, and notification channel.
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  HertzBeat requires Docker. For binary package, Docker Compose, or Kubernetes deployments, see the [Deployment](/deployment/docker) section.
 </Note>
+
+<Steps>
+  <Step title="Deploy with Docker">
+    Run a single command to start HertzBeat. It exposes the web UI on port `1157` and the collector communication port on `1158`.
+
+    ```bash
+    docker run -d -p 1157:1157 -p 1158:1158 --name hertzbeat apache/hertzbeat
+    ```
+
+    HertzBeat uses an embedded H2 database and DuckDB for metrics history by default, so no external database is required to get started.
+
+    <Tip>
+      To persist your data across container restarts, mount a volume: add `-v $(pwd)/data:/opt/hertzbeat/data` to the command above.
+    </Tip>
+
+    Wait a few seconds for the server to start, then verify the container is running:
+
+    ```bash
+    docker logs hertzbeat
+    ```
+
+    You should see a line indicating the application started on port `1157`.
+  </Step>
+
+  <Step title="Access the dashboard">
+    Open your browser and navigate to:
+
+    ```
+    http://localhost:1157
+    ```
+
+    Log in with the default credentials:
+
+    | Field | Value |
+    |---|---|
+    | Username | `admin` |
+    | Password | `hertzbeat` |
+
+    <Warning>
+      Change the default password immediately after your first login if you are deploying to a shared or internet-facing environment.
+    </Warning>
+  </Step>
+
+  <Step title="Add your first monitor">
+    1. In the left sidebar, click **Monitoring** to open the monitoring list.
+    2. Click **Add Monitor** in the top-right corner.
+    3. Select a monitoring type. To monitor a website, choose **Website** under the **Web Service** category.
+    4. Fill in the monitor form:
+       - **Name** — a descriptive label, for example `My Website`
+       - **Host** — the hostname or IP address to monitor, for example `example.com`
+       - **Port** — `80` for HTTP or `443` for HTTPS
+       - **Collection interval** — how often HertzBeat polls the target (default: 60 seconds)
+    5. Click **Confirm** to save.
+
+    HertzBeat immediately runs the first collection. After a few seconds, the monitor appears in the list with a status indicator showing **Available**, **Unavailable**, or **Unreachable**.
+
+    <Tip>
+      HertzBeat ships with 140+ monitoring templates. Browse the full list under **Monitoring → Template** or see [Monitor templates](/monitoring/monitor-templates).
+    </Tip>
+  </Step>
+
+  <Step title="Set up an alert rule">
+    1. In the left sidebar, click **Alerting → Alert Rules**.
+    2. Click **Add Alert Rule**.
+    3. Configure the rule:
+       - **Name** — for example `Website Down`
+       - **Monitor** — select the monitor you just created
+       - **Metric** — choose a metric such as `responseTime` or `available`
+       - **Condition** — set the threshold, for example `available == 0` (monitor is unreachable)
+       - **Priority** — `Critical`, `Warning`, or `Info`
+    4. Click **Confirm** to activate the rule.
+
+    The rule evaluates on every collection cycle. When the condition is met, HertzBeat creates an alert and routes it to any notification channels you have configured.
+
+    For advanced options including periodic evaluation, grouping, silencing, and inhibition, see [Alert rules](/alerting/alert-rules).
+  </Step>
+
+  <Step title="Configure a notification channel">
+    1. In the left sidebar, click **Alerting → Notification Channels**.
+    2. Click **Add Notification Channel**.
+    3. Select a channel type. For example, choose **Webhook** to POST alerts to any HTTP endpoint, or **Email** to send via SMTP.
+    4. Fill in the channel-specific fields (webhook URL, email address, etc.).
+    5. Click **Confirm** to save.
+    6. Return to your alert rule and associate it with the new channel under the **Notify** setting.
+
+    HertzBeat supports Email, Slack, Discord, Telegram, DingTalk, WeChat Work, FeiShu, SMS, Webhook, and ServerChan. See [Notification channels](/alerting/notification-channels) for configuration details for each channel.
+  </Step>
+</Steps>
+
+## Optional: deploy a collector cluster
+
+By default, the HertzBeat container runs an embedded collector alongside the Manager. For larger environments or isolated networks, you can deploy additional collectors as separate containers.
+
+```bash
+docker run -d \
+  -e IDENTITY=custom-collector-name \
+  -e MANAGER_HOST=127.0.0.1 \
+  -e MANAGER_PORT=1158 \
+  --name hertzbeat-collector \
+  apache/hertzbeat-collector
+```
+
+Key environment variables:
+
+| Variable | Description |
+|---|---|
+| `IDENTITY` | Unique name for this collector instance |
+| `MODE` | `public` (default) for shared cluster, `private` for cloud-edge isolation |
+| `MANAGER_HOST` | IP or hostname of the HertzBeat Manager |
+| `MANAGER_PORT` | Manager collector port, default `1158` |
+
+Once running, the new collector registers itself with the Manager and appears in **Settings → Collector** in the dashboard. You can then assign monitors to specific collectors.
+
+See [Collector cluster deployment](/deployment/collector-cluster) for a complete setup guide.
+
+## What's next
+
+<CardGroup cols={2}>
+  <Card title="Deployment options" icon="docker" href="/deployment/docker">
+    Configure persistent storage, external databases, and production-ready Docker deployments.
+  </Card>
+  <Card title="Monitoring templates" icon="file-code" href="/monitoring/monitor-templates">
+    Browse the 140+ built-in templates and learn how to write your own.
+  </Card>
+  <Card title="Alert grouping and silencing" icon="bell-slash" href="/alerting/grouping-silencing">
+    Reduce alert noise with grouping, silencing, and inhibition rules.
+  </Card>
+  <Card title="AI features" icon="brain" href="/ai/overview">
+    Use HertzBeat AI to chat with your metrics, automate runbooks, and connect LLM tools via MCP.
+  </Card>
+</CardGroup>

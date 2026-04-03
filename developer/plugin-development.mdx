@@ -1,0 +1,284 @@
+---
+title: "Developing a Plugin"
+description: "Build, package, and deploy a custom HertzBeat plugin in Java — implement PostCollectPlugin or PostAlertPlugin, build a JAR, and upload it through the dashboard."
+---
+
+This guide walks through writing a HertzBeat plugin from scratch. By the end you will have a working JAR that you can upload to any HertzBeat instance.
+
+## Prerequisites
+
+- Java 17 or later
+- Maven or Gradle
+- A running HertzBeat instance (for testing)
+
+## Plugin interfaces
+
+HertzBeat defines two plugin interfaces in the `hertzbeat-plugin` module. Choose the one that matches what you want to do:
+
+| Interface | Package | When it runs |
+|-----------|---------|-------------|
+| `PostCollectPlugin` | `org.apache.hertzbeat.plugin` | After each metric collection cycle |
+| `PostAlertPlugin` | `org.apache.hertzbeat.plugin` | After an alert group is generated |
+
+You can implement both interfaces in the same class and the same JAR. HertzBeat discovers all implemented interfaces automatically.
+
+## Development workflow
+
+<Steps>
+  <Step title="Create a Java project">
+    Create a new Maven or Gradle project. Add the HertzBeat plugin API as a `provided` dependency — it is available at runtime in the HertzBeat JVM so you do not need to bundle it.
+
+    **Maven `pom.xml`:**
+
+    ```xml
+    <project>
+      <modelVersion>4.0.0</modelVersion>
+      <groupId>com.example</groupId>
+      <artifactId>my-hertzbeat-plugin</artifactId>
+      <version>1.0.0</version>
+      <packaging>jar</packaging>
+
+      <properties>
+        <java.version>17</java.version>
+        <hertzbeat.version>2.0-SNAPSHOT</hertzbeat.version>
+      </properties>
+
+      <dependencies>
+        <!-- HertzBeat plugin API — provided, do not bundle -->
+        <dependency>
+          <groupId>org.apache.hertzbeat</groupId>
+          <artifactId>hertzbeat-plugin</artifactId>
+          <version>${hertzbeat.version}</version>
+          <scope>provided</scope>
+        </dependency>
+        <dependency>
+          <groupId>org.apache.hertzbeat</groupId>
+          <artifactId>hertzbeat-common</artifactId>
+          <version>${hertzbeat.version}</version>
+          <scope>provided</scope>
+        </dependency>
+      </dependencies>
+
+      <build>
+        <plugins>
+          <!-- Build a fat JAR that includes your own dependencies -->
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-shade-plugin</artifactId>
+            <version>3.5.0</version>
+            <executions>
+              <execution>
+                <phase>package</phase>
+                <goals><goal>shade</goal></goals>
+                <configuration>
+                  <createDependencyReducedPom>false</createDependencyReducedPom>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </project>
+    ```
+
+    <Note>
+      Mark `hertzbeat-plugin` and `hertzbeat-common` as `provided` (Maven) or `compileOnly` (Gradle). These JARs are already present in the HertzBeat class path and must not be included in your plugin JAR.
+
+      Any other dependencies your plugin needs (HTTP clients, serialization libraries, etc.) must be shaded into your JAR because HertzBeat does not provide them.
+    </Note>
+  </Step>
+
+  <Step title="Implement the plugin interface">
+    Create a class that implements one or both of the plugin interfaces.
+
+    **Example — `PostCollectPlugin` that forwards metrics to an external HTTP endpoint:**
+
+    ```java
+    package com.example.plugin;
+
+    import org.apache.hertzbeat.common.entity.message.CollectRep;
+    import org.apache.hertzbeat.common.entity.plugin.PluginContext;
+    import org.apache.hertzbeat.plugin.PostCollectPlugin;
+
+    import java.net.URI;
+    import java.net.http.HttpClient;
+    import java.net.http.HttpRequest;
+    import java.net.http.HttpResponse;
+
+    public class MetricsForwarderPlugin implements PostCollectPlugin {
+
+        private final HttpClient httpClient = HttpClient.newHttpClient();
+
+        @Override
+        public void execute(CollectRep.MetricsData metricsData, PluginContext pluginContext) {
+            // Retrieve user-configured parameters
+            String endpoint = pluginContext.getString("endpoint");
+            if (endpoint == null || endpoint.isBlank()) {
+                return;
+            }
+
+            // Build a simple JSON payload from collected data
+            StringBuilder json = new StringBuilder();
+            json.append("{\"app\":\"").append(metricsData.getApp()).append("\",");
+            json.append("\"metrics\":\"").append(metricsData.getMetrics()).append("\",");
+            json.append("\"time\":").append(metricsData.getTime()).append(",");
+            json.append("\"rowCount\":").append(metricsData.getValuesCount()).append("}");
+
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(endpoint))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json.toString()))
+                    .build();
+                httpClient.send(request, HttpResponse.BodyHandlers.discarding());
+            } catch (Exception e) {
+                // Log but do not rethrow — a plugin must never crash the collector
+                System.err.println("[MetricsForwarderPlugin] Failed to forward: " + e.getMessage());
+            }
+        }
+    }
+    ```
+
+    **Example — `PostAlertPlugin` that sends alert notifications to a custom webhook:**
+
+    ```java
+    package com.example.plugin;
+
+    import org.apache.hertzbeat.common.entity.alerter.GroupAlert;
+    import org.apache.hertzbeat.common.entity.plugin.PluginContext;
+    import org.apache.hertzbeat.plugin.PostAlertPlugin;
+
+    import java.net.URI;
+    import java.net.http.HttpClient;
+    import java.net.http.HttpRequest;
+    import java.net.http.HttpResponse;
+
+    public class WebhookAlertPlugin implements PostAlertPlugin {
+
+        private final HttpClient httpClient = HttpClient.newHttpClient();
+
+        @Override
+        public void execute(GroupAlert alert, PluginContext pluginContext) {
+            String webhookUrl = pluginContext.getString("webhookUrl");
+            if (webhookUrl == null || webhookUrl.isBlank()) {
+                return;
+            }
+
+            String payload = String.format(
+                "{\"status\":\"%s\",\"receiver\":\"%s\"}",
+                alert.getStatus(),
+                alert.getReceiver()
+            );
+
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(webhookUrl))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload))
+                    .build();
+                httpClient.send(request, HttpResponse.BodyHandlers.discarding());
+            } catch (Exception e) {
+                System.err.println("[WebhookAlertPlugin] Failed to send alert: " + e.getMessage());
+            }
+        }
+    }
+    ```
+
+    <Warning>
+      Plugins run synchronously in HertzBeat's collection and alerting threads. Never block indefinitely — always use timeouts on network calls. Catch all exceptions within `execute()` and do not let them propagate.
+    </Warning>
+  </Step>
+
+  <Step title="Declare plugin parameters (optional)">
+    If your plugin needs user-configurable values (API keys, endpoint URLs, thresholds), declare them so HertzBeat can render an input form in the dashboard.
+
+    Create a file at `src/main/resources/plugin-define.yml`:
+
+    ```yaml
+    params:
+      - field: endpoint
+        name:
+          zh-CN: 目标端点
+          en-US: Target Endpoint
+        type: text
+        required: true
+        placeholder: 'https://ingest.example.com/metrics'
+
+      - field: authToken
+        name:
+          zh-CN: 认证令牌
+          en-US: Auth Token
+        type: password
+        required: false
+    ```
+
+    The `field` values map to the keys you retrieve with `pluginContext.getString("fieldName")` at runtime.
+  </Step>
+
+  <Step title="Build the JAR">
+    Run the Maven package goal to produce a shaded JAR:
+
+    ```shell
+    mvn clean package -DskipTests
+    ```
+
+    The output JAR is at `target/my-hertzbeat-plugin-1.0.0.jar`. It contains your plugin class and any shaded dependencies, but not the HertzBeat API JARs.
+  </Step>
+
+  <Step title="Upload the plugin through the dashboard">
+    In the HertzBeat dashboard, navigate to **System** → **Plugins** and click **Upload Plugin**. Select your JAR file and confirm.
+
+    HertzBeat inspects the JAR, discovers which interfaces it implements, and registers it in the Plugins list. The plugin appears as disabled by default.
+
+    If you declared a `plugin-define.yml`, a parameter input form is shown when you view the plugin details. Fill in the values and save.
+  </Step>
+
+  <Step title="Enable the plugin">
+    Click the toggle next to your plugin in the Plugins list to enable it. HertzBeat begins invoking it immediately on the next collection cycle or alert event — no restart required.
+
+    To verify it is working, check your external endpoint or logging output. You can also temporarily add a `System.out.println` statement and inspect the HertzBeat server logs.
+  </Step>
+</Steps>
+
+## Project structure
+
+A typical plugin project layout:
+
+```
+my-hertzbeat-plugin/
+├── pom.xml
+└── src/
+    └── main/
+        ├── java/
+        │   └── com/example/plugin/
+        │       ├── MetricsForwarderPlugin.java   # Implements PostCollectPlugin
+        │       └── WebhookAlertPlugin.java       # Implements PostAlertPlugin
+        └── resources/
+            └── plugin-define.yml                # Optional: user parameter declarations
+```
+
+## Key API types
+
+| Type | Package | Description |
+|------|---------|-------------|
+| `PostCollectPlugin` | `org.apache.hertzbeat.plugin` | Interface for post-collection hooks |
+| `PostAlertPlugin` | `org.apache.hertzbeat.plugin` | Interface for post-alert hooks |
+| `Plugin` | `org.apache.hertzbeat.plugin` | Simpler alert interface without `PluginContext` |
+| `CollectRep.MetricsData` | `org.apache.hertzbeat.common.entity.message` | Collected metrics from one metric group |
+| `GroupAlert` | `org.apache.hertzbeat.common.entity.alerter` | An alert group that fired |
+| `PluginContext` | `org.apache.hertzbeat.common.entity.plugin` | Runtime parameter accessor |
+
+## Packaging requirements
+
+| Requirement | Detail |
+|-------------|--------|
+| Java version | Compile with Java 17 target |
+| JAR type | Fat/shaded JAR — include all non-provided dependencies |
+| Do not bundle | `hertzbeat-plugin`, `hertzbeat-common`, and their transitive dependencies |
+| Interface discovery | HertzBeat scans all classes in the JAR; no `ServiceLoader` registration is required |
+| Parameter definitions | Place `plugin-define.yml` at the root of the JAR classpath |
+
+## Disabling and removing a plugin
+
+- **Disable**: Toggle the plugin off in the dashboard or send `PUT /api/plugin` with `"enable": false`. The plugin stops being invoked immediately.
+- **Delete**: Select the plugin in the dashboard and click **Delete**, or send `DELETE /api/plugin?ids={id}`. The JAR is removed from storage and the class is unloaded.

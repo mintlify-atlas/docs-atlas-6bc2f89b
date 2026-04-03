@@ -1,0 +1,624 @@
+---
+title: "REST API Reference"
+description: "Complete reference for the HertzBeat REST API: authentication, monitors, alert rules, alerts, notification channels, collectors, and more."
+---
+
+HertzBeat exposes a REST API on port **1157** under the path `/api/`. All responses use a common JSON envelope:
+
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": { ... }
+}
+```
+
+A `code` of `0` indicates success. Non-zero codes indicate errors, with a human-readable message in `msg`.
+
+<Tip>
+The interactive Swagger UI is available at `/api/swagger-ui/index.html` when HertzBeat is running.
+</Tip>
+
+---
+
+## Authentication
+
+HertzBeat uses JWT bearer tokens. Obtain a token by logging in, then include it in every subsequent request.
+
+### POST /api/account/auth/form
+
+Log in with a username and password and receive a JWT token.
+
+```bash
+curl -X POST http://localhost:1157/api/account/auth/form \
+  -H 'Content-Type: application/json' \
+  -d '{"identifier": "admin", "credential": "hertzbeat"}'
+```
+
+**Response:**
+
+```json
+{
+  "code": 0,
+  "msg": "success",
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiJ9...",
+    "refreshToken": "eyJhbGciOiJIUzI1NiJ9..."
+  }
+}
+```
+
+Include the token in all subsequent requests:
+
+```
+Authorization: Bearer <token>
+```
+
+### POST /api/account/auth/refresh
+
+Exchange a refresh token for a new access token.
+
+```bash
+curl -X POST http://localhost:1157/api/account/auth/refresh \
+  -H 'Content-Type: application/json' \
+  -d '{"token": "<refresh-token>"}'
+```
+
+---
+
+## Monitors API
+
+Base paths: `/api/monitor` (single monitor operations) and `/api/monitors` (batch operations).
+
+### GET /api/monitors
+
+List monitors with optional filtering and pagination.
+
+```bash
+curl http://localhost:1157/api/monitors \
+  -H 'Authorization: Bearer <token>'
+```
+
+**Query parameters:**
+
+<ParamField query="ids" type="array">
+  Filter by a list of monitor IDs.
+</ParamField>
+
+<ParamField query="app" type="string">
+  Filter by monitor type, e.g. `linux`, `mysql`, `http`.
+</ParamField>
+
+<ParamField query="status" type="integer">
+  Filter by status. `0` = not monitoring, `1` = available, `2` = disabled, `9` = all statuses.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Fuzzy search by monitor name or host.
+</ParamField>
+
+<ParamField query="labels" type="string">
+  Filter by labels in `key:value,key:value` format, e.g. `env:prod,instance:22`.
+</ParamField>
+
+<ParamField query="sort" type="string" default="gmtCreate">
+  Field to sort by.
+</ParamField>
+
+<ParamField query="order" type="string" default="desc">
+  Sort direction: `asc` or `desc`.
+</ParamField>
+
+<ParamField query="pageIndex" type="integer" default="0">
+  Zero-based page index.
+</ParamField>
+
+<ParamField query="pageSize" type="integer" default="8">
+  Number of results per page.
+</ParamField>
+
+### GET /api/monitors/{app}
+
+List all monitors of a specific type.
+
+```bash
+curl http://localhost:1157/api/monitors/linux \
+  -H 'Authorization: Bearer <token>'
+```
+
+### POST /api/monitor
+
+Create a new monitor.
+
+```bash
+curl -X POST http://localhost:1157/api/monitor \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "monitor": {
+      "name": "My Linux Server",
+      "app": "linux",
+      "host": "192.168.1.10",
+      "intervals": 60,
+      "status": 1
+    },
+    "params": [
+      {"field": "host", "paramValue": "192.168.1.10"},
+      {"field": "port", "paramValue": "22"},
+      {"field": "username", "paramValue": "root"},
+      {"field": "password", "paramValue": "secret"}
+    ]
+  }'
+```
+
+### PUT /api/monitor
+
+Update an existing monitor. Include the monitor `id` in the request body.
+
+### GET /api/monitor/{id}
+
+Get full details for a single monitor, including its parameter values.
+
+```bash
+curl http://localhost:1157/api/monitor/6565463543 \
+  -H 'Authorization: Bearer <token>'
+```
+
+### DELETE /api/monitor/{id}
+
+Delete a single monitor by ID.
+
+### DELETE /api/monitors
+
+Delete multiple monitors by ID list.
+
+<ParamField query="ids" type="array" required>
+  List of monitor IDs to delete.
+</ParamField>
+
+```bash
+curl -X DELETE 'http://localhost:1157/api/monitors?ids=100&ids=101' \
+  -H 'Authorization: Bearer <token>'
+```
+
+### POST /api/monitor/detect
+
+Test monitor connectivity without saving. Sends back availability detection results.
+
+### POST /api/monitor/copy/{id}
+
+Copy an existing monitor.
+
+### GET /api/monitors/export
+
+Export monitor configurations as JSON or Excel.
+
+<ParamField query="ids" type="array" required>
+  List of monitor IDs to export.
+</ParamField>
+
+<ParamField query="type" type="string" default="JSON">
+  Export format: `JSON` or `EXCEL`.
+</ParamField>
+
+### POST /api/monitors/import
+
+Import monitor configurations from a file (JSON or Excel).
+
+---
+
+## Alert rules API
+
+Base paths: `/api/alert/define` (single rule) and `/api/alert/defines` (batch operations).
+
+### GET /api/alert/defines
+
+List alert rules with filtering and pagination.
+
+```bash
+curl 'http://localhost:1157/api/alert/defines?pageIndex=0&pageSize=10' \
+  -H 'Authorization: Bearer <token>'
+```
+
+**Query parameters:**
+
+<ParamField query="ids" type="array">
+  Filter by alert rule IDs.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Fuzzy search by expression or template.
+</ParamField>
+
+<ParamField query="sort" type="string" default="id">
+  Field to sort by.
+</ParamField>
+
+<ParamField query="order" type="string" default="desc">
+  `asc` or `desc`.
+</ParamField>
+
+<ParamField query="pageIndex" type="integer" default="0">
+  Zero-based page index.
+</ParamField>
+
+<ParamField query="pageSize" type="integer" default="8">
+  Results per page.
+</ParamField>
+
+### POST /api/alert/define
+
+Create an alert rule.
+
+```bash
+curl -X POST http://localhost:1157/api/alert/define \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "name": "High CPU",
+    "type": "realtime_metric",
+    "expr": "usage > 90",
+    "times": 3,
+    "labels": {"priority": "critical", "env": "production"},
+    "annotations": {"summary": "CPU usage above 90%"},
+    "enable": true
+  }'
+```
+
+### PUT /api/alert/define
+
+Update an existing alert rule. Include the rule `id` in the request body.
+
+### GET /api/alert/define/{id}
+
+Get a single alert rule by ID.
+
+### DELETE /api/alert/define/{id}
+
+Delete a single alert rule by ID.
+
+### DELETE /api/alert/defines
+
+Delete multiple alert rules by ID list.
+
+<ParamField query="ids" type="array" required>
+  List of alert rule IDs to delete.
+</ParamField>
+
+### GET /api/alert/define/preview/{datasource}
+
+Preview the result of an alert expression without saving the rule.
+
+<ParamField path="datasource" type="string" required>
+  Data source type, e.g. `promql`.
+</ParamField>
+
+<ParamField query="type" type="string" required>
+  Alert rule type: `realtime_metric`, `periodic_metric`, `realtime_log`, or `periodic_log`.
+</ParamField>
+
+<ParamField query="expr" type="string" required>
+  The alert expression to evaluate.
+</ParamField>
+
+---
+
+## Alerts API
+
+Base path: `/api/alerts`
+
+### GET /api/alerts
+
+List individual (single) alerts.
+
+```bash
+curl 'http://localhost:1157/api/alerts?status=firing&pageIndex=0&pageSize=20' \
+  -H 'Authorization: Bearer <token>'
+```
+
+**Query parameters:**
+
+<ParamField query="status" type="string">
+  Filter by status: `firing` or `resolved`.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Fuzzy search by alert content.
+</ParamField>
+
+<ParamField query="sort" type="string" default="gmtUpdate">
+  Sort field.
+</ParamField>
+
+<ParamField query="order" type="string" default="desc">
+  `asc` or `desc`.
+</ParamField>
+
+<ParamField query="pageIndex" type="integer" default="0">
+  Zero-based page index.
+</ParamField>
+
+<ParamField query="pageSize" type="integer" default="8">
+  Results per page.
+</ParamField>
+
+### GET /api/alerts/group
+
+List group alerts (alerts aggregated by grouping rules).
+
+Same query parameters as `GET /api/alerts`.
+
+### DELETE /api/alerts/group
+
+Delete group alerts by ID list.
+
+<ParamField query="ids" type="array">
+  List of group alert IDs to delete.
+</ParamField>
+
+### PUT /api/alerts/group/status/{status}
+
+Batch-update group alert status.
+
+<ParamField path="status" type="string" required>
+  New status value: `firing` or `resolved`.
+</ParamField>
+
+<ParamField query="ids" type="array">
+  List of group alert IDs to update.
+</ParamField>
+
+```bash
+curl -X PUT 'http://localhost:1157/api/alerts/group/status/resolved?ids=100&ids=101' \
+  -H 'Authorization: Bearer <token>'
+```
+
+### GET /api/alerts/summary
+
+Get alert count statistics (firing, resolved, total).
+
+```bash
+curl http://localhost:1157/api/alerts/summary \
+  -H 'Authorization: Bearer <token>'
+```
+
+---
+
+## Notification API
+
+Base path: `/api/notice`
+
+The notification system consists of three entities: **receivers** (where to send), **rules** (when to route), and **templates** (how to format messages).
+
+### Receivers
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/notice/receivers` | List receivers (paginated) |
+| `GET` | `/api/notice/receivers/all` | List all receivers |
+| `GET` | `/api/notice/receiver/{id}` | Get a receiver by ID |
+| `POST` | `/api/notice/receiver` | Create a receiver |
+| `PUT` | `/api/notice/receiver` | Update a receiver |
+| `DELETE` | `/api/notice/receiver/{id}` | Delete a receiver |
+| `POST` | `/api/notice/receiver/send-test-msg` | Send a test notification to validate configuration |
+
+### Rules
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/notice/rules` | List notification rules (paginated) |
+| `GET` | `/api/notice/rule/{id}` | Get a rule by ID |
+| `POST` | `/api/notice/rule` | Create a rule |
+| `PUT` | `/api/notice/rule` | Update a rule |
+| `DELETE` | `/api/notice/rule/{id}` | Delete a rule |
+
+### Templates
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/notice/templates` | List templates (paginated) |
+| `GET` | `/api/notice/templates/all` | List all templates |
+| `GET` | `/api/notice/template/{id}` | Get a template by ID |
+| `POST` | `/api/notice/template` | Create a template |
+| `PUT` | `/api/notice/template` | Update a template |
+| `DELETE` | `/api/notice/template/{id}` | Delete a template |
+
+---
+
+## Collectors API
+
+Base path: `/api/collector`
+
+### GET /api/collector
+
+List registered collectors with optional name filter and pagination.
+
+```bash
+curl 'http://localhost:1157/api/collector?pageIndex=0&pageSize=10' \
+  -H 'Authorization: Bearer <token>'
+```
+
+<ParamField query="name" type="string">
+  Filter by collector name (fuzzy match).
+</ParamField>
+
+<ParamField query="pageIndex" type="integer" default="0">
+  Zero-based page index.
+</ParamField>
+
+<ParamField query="pageSize" type="integer">
+  Results per page.
+</ParamField>
+
+### PUT /api/collector/online
+
+Bring one or more collectors back online.
+
+<ParamField query="collectors" type="array">
+  List of collector names to bring online.
+</ParamField>
+
+### PUT /api/collector/offline
+
+Take one or more collectors offline.
+
+<ParamField query="collectors" type="array">
+  List of collector names to take offline.
+</ParamField>
+
+### DELETE /api/collector
+
+Remove registered collectors.
+
+<ParamField query="collectors" type="array">
+  List of collector names to remove.
+</ParamField>
+
+### POST /api/collector/generate/{collector}
+
+Generate deployment credentials for a new collector.
+
+<ParamField path="collector" type="string" required>
+  Name to assign to the new collector.
+</ParamField>
+
+---
+
+## Metrics data API
+
+Base path: `/api/monitor/{monitorId}/metrics/{metrics}` and `/api/warehouse`
+
+### GET /api/monitor/{monitorId}/metrics/{metrics}
+
+Fetch real-time metric values for a specific monitor and metric group.
+
+```bash
+curl "http://localhost:1157/api/monitor/100/metrics/cpu" \
+  -H 'Authorization: Bearer <token>'
+```
+
+### GET /api/monitor/{instance}/metric/{metricFull}
+
+Query historical metrics for a monitor instance by fully qualified metric name and time range.
+
+### POST /api/warehouse/query
+
+Execute a raw query against the configured TSDB backend for advanced historical data retrieval.
+
+### GET /api/warehouse/storage/status
+
+Check which storage backend is active and its current status.
+
+```bash
+curl http://localhost:1157/api/warehouse/storage/status \
+  -H 'Authorization: Bearer <token>'
+```
+
+---
+
+## Bulletin API
+
+Base path: `/api/bulletin`
+
+The bulletin board displays selected real-time metrics in a dashboard view. You can create and manage bulletin configurations that pin specific metric groups for at-a-glance viewing.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/bulletin` | Create a bulletin configuration |
+| `PUT` | `/api/bulletin` | Update a bulletin configuration |
+| `GET` | `/api/bulletin/{id}` | Get a bulletin by ID |
+| `GET` | `/api/bulletin` | List bulletins with pagination |
+| `DELETE` | `/api/bulletin` | Delete bulletins by ID list |
+| `GET` | `/api/bulletin/metrics` | Get real-time metric values for a bulletin |
+
+---
+
+## Push API
+
+Base path: `/api/push`
+
+### POST /api/push/prometheus/**
+
+Accepts metrics in the Prometheus text exposition format (pushgateway-compatible). External processes can push their metrics to HertzBeat instead of waiting to be scraped.
+
+```bash
+# Push metrics in Prometheus text format
+curl -X POST http://localhost:1157/api/push/prometheus/metrics/job/my-batch-job \
+  -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: text/plain' \
+  --data-raw '
+# HELP batch_records_processed Total records processed
+# TYPE batch_records_processed counter
+batch_records_processed{env="prod"} 12345
+'
+```
+
+---
+
+## Log ingestion API
+
+Base path: `/api/logs/otlp`
+
+HertzBeat accepts logs via the OpenTelemetry Protocol (OTLP).
+
+### POST /api/logs/otlp/v1/logs
+
+Ingest logs in OTLP format. Supports both JSON and Protobuf content types.
+
+| Content-Type | Format |
+|---|---|
+| `application/json` | OTLP JSON encoding |
+| `application/x-protobuf` | OTLP Protobuf encoding |
+
+Configure your OpenTelemetry Collector to export logs to `http://<hertzbeat-host>:1157/api/logs/otlp/v1/logs`.
+
+---
+
+## Internal metrics API
+
+Base path: `/api/metrics`
+
+### GET /api/metrics
+
+Returns HertzBeat's own internal queue metrics, such as in-memory queue sizes. Useful for monitoring the health of the HertzBeat process itself.
+
+```bash
+curl http://localhost:1157/api/metrics \
+  -H 'Authorization: Bearer <token>'
+```
+
+---
+
+## Common curl patterns
+
+**Authenticate and store the token:**
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:1157/api/account/auth/form \
+  -H 'Content-Type: application/json' \
+  -d '{"identifier": "admin", "credential": "hertzbeat"}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['token'])")
+```
+
+**List all Linux monitors:**
+
+```bash
+curl "http://localhost:1157/api/monitors?app=linux&pageSize=50" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Create a monitor and check the response:**
+
+```bash
+curl -X POST http://localhost:1157/api/monitor \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d @monitor-payload.json
+```
+
+**Acknowledge firing alerts:**
+
+```bash
+curl -X PUT 'http://localhost:1157/api/alerts/group/status/resolved?ids=1001&ids=1002' \
+  -H "Authorization: Bearer $TOKEN"
+```

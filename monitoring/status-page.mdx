@@ -1,0 +1,102 @@
+---
+title: "Status Pages"
+description: "Create public or internal service health dashboards in HertzBeat, add components backed by monitors, track incidents, and share a public URL with your users."
+---
+
+A **status page** is a service health dashboard that shows the current and historical state of your monitored services. HertzBeat generates the status page from the monitors you have already configured — there is no separate data collection pipeline.
+
+Status pages are useful for:
+
+- Communicating service health to end users without granting them access to the full monitoring dashboard
+- Tracking and publishing incident timelines
+- Providing a single URL that summarizes the state of a product or infrastructure group
+
+## Key concepts
+
+**Organization** — The top-level container for a status page. It holds the name, logo, and description shown on the public page. You configure one organization per HertzBeat instance.
+
+**Component** — A named service or system that appears as a row on the status page (e.g., "API Gateway", "Database", "CDN"). Each component is linked to one or more monitors and derives its status from them automatically, or can be set manually.
+
+**Incident** — A logged event describing a disruption or degraded service. Incidents can be linked to one or more components and include timestamped update messages to communicate progress during an outage.
+
+## Component states
+
+| State | Meaning |
+|---|---|
+| Normal (0) | The component is healthy — all linked monitors are up |
+| Abnormal (1) | The component has a problem — one or more linked monitors are down |
+| Unknown (2) | Status cannot be determined (e.g., no monitors linked, or status set manually) |
+
+## Create a status page
+
+<Steps>
+  <Step title="Configure the organization">
+    In the HertzBeat dashboard, navigate to **Status Page → Organization**.
+
+    Fill in your organization name and any other display fields. Save. This information appears in the header of the public status page.
+  </Step>
+
+  <Step title="Add components">
+    Go to **Status Page → Components** and click **Add Component**.
+
+    For each service you want to display:
+
+    - **Name** — The display name shown on the status page (e.g., `API`, `Web App`, `Database`).
+    - **Description** — Optional description shown below the component name.
+    - **Labels** — Key-value labels used to link this component to monitors. HertzBeat automatically calculates the component's state by checking the monitors that match these labels.
+    - **Status method** — Choose **Auto** to derive state from matched monitors, or **Manual** to set the state explicitly.
+
+    Save the component. It immediately appears on the status page with its current state.
+  </Step>
+
+  <Step title="Verify the public URL">
+    The status page is publicly accessible at your HertzBeat instance's status page URL (e.g., `https://your-hertzbeat-host/status`). No authentication is required to view the public page.
+
+    The public API endpoints are served at `/api/status/page/public/*` and return JSON, making it straightforward to embed status data into other systems.
+  </Step>
+
+  <Step title="Log incidents (optional)">
+    When a service experiences an outage or degraded performance, go to **Status Page → Incidents** and click **New Incident**.
+
+    - Give the incident a title and an initial status message.
+    - Link it to the affected components.
+    - As the situation evolves, add update entries with timestamps to communicate progress.
+    - When resolved, mark the incident as resolved.
+
+    Incident history is displayed on the public status page below the current component states.
+  </Step>
+</Steps>
+
+## Public API
+
+The status page exposes read-only public endpoints that require no authentication:
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/status/page/public/org` | Returns the organization name and metadata |
+| `GET /api/status/page/public/component` | Returns all components and their current state |
+| `GET /api/status/page/public/component/{id}` | Returns a single component and its state |
+| `GET /api/status/page/public/incident` | Returns paginated incident history |
+
+These endpoints are served by `StatusPagePublicController` and are separate from the authenticated management API at `/api/status/page/*`.
+
+## Management API
+
+Authenticated users can manage the status page through the following endpoints:
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/status/page/org` | Get the configured organization |
+| `POST /api/status/page/org` | Create or update the organization |
+| `GET /api/status/page/component` | List all components |
+| `POST /api/status/page/component` | Create a new component |
+| `PUT /api/status/page/component` | Update a component |
+| `DELETE /api/status/page/component/{id}` | Delete a component |
+| `POST /api/status/page/incident` | Create an incident |
+| `PUT /api/status/page/incident` | Update an incident |
+| `DELETE /api/status/page/incident/{id}` | Delete an incident |
+| `GET /api/status/page/incident` | Query incidents with optional search and time range filters |
+
+<Tip>
+  Components use label matching to link with monitors automatically. If you tag your monitors with labels like `service=api` or `tier=database`, you can create status page components that match those labels and reflect real monitor states without any manual configuration.
+</Tip>

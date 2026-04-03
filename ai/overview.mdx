@@ -1,0 +1,95 @@
+---
+title: 'AI Features Overview'
+description: 'How HertzBeat integrates large language models to add intelligence to real-time observability — from natural language chat to automated runbooks and MCP-based AI agent access.'
+---
+
+HertzBeat's AI layer sits on top of the core monitoring engine and exposes three integrated capabilities: conversational querying of your observability data, automated execution of standard operating procedures when alerts fire, and a built-in Model Context Protocol (MCP) server that lets external AI tools read and interact with HertzBeat directly.
+
+All three features share a single LLM provider configured through the HertzBeat dashboard. No separate AI service is required.
+
+## Features
+
+<CardGroup cols={2}>
+  <Card title="AI Chat" icon="comments" href="/ai/overview#ai-chat">
+    Ask questions about your monitors, alerts, and metrics in plain language and receive streaming answers backed by live data.
+  </Card>
+  <Card title="SOP Automation" icon="list-check" href="/ai/sop-automation">
+    Define YAML-based runbooks that the AI engine executes step-by-step — collecting data, calling tools, and generating reports.
+  </Card>
+  <Card title="MCP Server" icon="server" href="/ai/mcp-server">
+    A built-in Model Context Protocol server at <code>/api/mcp</code> that exposes HertzBeat's monitoring tools to Claude, Cursor, VS Code, and other AI agents.
+  </Card>
+  <Card title="Scheduled Skills" icon="clock" href="/ai/sop-automation">
+    Schedule any SOP skill on a cron expression so it runs automatically and pushes results back into your chat conversation.
+  </Card>
+</CardGroup>
+
+## AI Chat
+
+The chat interface provides a conversational window into your HertzBeat instance. Under the hood it uses a streaming Server-Sent Events (SSE) connection to the `/api/chat/stream` endpoint, so responses appear token-by-token in real time.
+
+Each conversation maintains its own message history. You can create multiple independent conversations, retrieve their full history, and delete them when they are no longer needed.
+
+The AI has access to live HertzBeat data through a set of registered tools — monitor status, alert counts, real-time and historical metrics — so answers are grounded in current observability state rather than general knowledge.
+
+<Note>
+  The chat feature requires an LLM provider to be configured first. If no provider is set, the backend logs a warning and the endpoint returns an error. See [Configuring an LLM provider](#configuring-an-llm-provider) below.
+</Note>
+
+### Chat API endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/chat/stream` | Send a message and receive a streaming SSE response |
+| `POST` | `/api/chat/conversations` | Create a new conversation |
+| `GET` | `/api/chat/conversations` | List all conversations |
+| `GET` | `/api/chat/conversations/{id}` | Get a conversation with its full message history |
+| `DELETE` | `/api/chat/conversations/{id}` | Delete a conversation and all its messages |
+| `POST` | `/api/chat/security` | Submit secure credential data for sensitive tool operations |
+
+## SOP Automation
+
+Standard Operating Procedure (SOP) automation lets you encode runbooks as YAML files that the SOP engine executes against real infrastructure data. Each SOP is a named *skill* made up of ordered steps. Two step types are supported:
+
+- **`tool`** — calls a registered HertzBeat tool (monitor query, alert query, metrics fetch, etc.) and stores the result in the execution context.
+- **`llm`** — sends a prompt (with `${variable}` interpolation from the context) to the configured LLM and stores the response.
+
+Downstream steps can reference earlier step results via `${stepId}` placeholders, so data collected by tool steps flows directly into LLM prompts.
+
+Skills are defined as YAML files on the classpath at `skills/*.yml` and loaded at startup by `SopYamlLoader`. Two built-in skills ship with HertzBeat: `daily_inspection` and `mysql_slow_query_diagnosis`.
+
+[Learn how to create and run SOPs →](/ai/sop-automation)
+
+## MCP Server
+
+HertzBeat embeds a Model Context Protocol server that starts automatically alongside the main application. It listens at `/api/mcp` using the Streamable HTTP protocol, which means any MCP-compatible client can connect to it over standard HTTP without any sidecar process.
+
+The MCP server exposes six tool groups: monitor management, alert queries, alert rule management, metrics retrieval, skill execution, and schedule management. This lets AI agents in Claude Desktop, Cursor, or VS Code Copilot call real HertzBeat operations by name.
+
+[Learn how to connect AI tools to the MCP server →](/ai/mcp-server)
+
+## Configuring an LLM provider
+
+All AI features require a configured LLM provider. HertzBeat uses an OpenAI-compatible HTTP API, so any provider that implements the `/chat/completions` endpoint works — including OpenAI, DeepSeek, Zhipu AI (GLM), and self-hosted models behind a compatible proxy.
+
+<Steps>
+  <Step title="Open AI Settings">
+    In the HertzBeat dashboard, navigate to **Settings → AI Settings**.
+  </Step>
+  <Step title="Select a provider">
+    Choose a provider preset (`openai`, `zhipu`, `zai`) or select custom to enter any base URL. Built-in presets pre-fill the base URL and a sensible default model.
+  </Step>
+  <Step title="Enter your API key">
+    Paste the API key for your chosen provider. The key is stored in HertzBeat's general config store and never leaves the server.
+  </Step>
+  <Step title="Set the model (optional)">
+    Override the default model name if you want to target a specific version. If left blank, HertzBeat uses the provider's default (`gpt-5` for OpenAI, `glm-4.6` for Zhipu/ZAI).
+  </Step>
+  <Step title="Save and verify">
+    Save the configuration. HertzBeat refreshes the internal `ChatClient` bean immediately without requiring a restart. Open the chat panel to confirm the provider responds.
+  </Step>
+</Steps>
+
+<Tip>
+  DeepSeek and other OpenAI-compatible providers work by setting the **custom base URL** to the provider's chat completions endpoint (e.g., `https://api.deepseek.com/v1`) and entering the appropriate model name.
+</Tip>

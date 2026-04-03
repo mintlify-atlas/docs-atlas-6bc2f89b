@@ -1,0 +1,289 @@
+---
+title: "Collection Protocols"
+description: "Reference for all protocols HertzBeat uses to collect metrics, including HTTP, SSH, JDBC, SNMP, JMX, Prometheus, and more — with YAML configuration examples from real templates."
+---
+
+HertzBeat collects metrics by sending protocol-specific requests to monitored targets. The protocol used for each metric group is declared in the template's `metrics[].protocol` field, and the corresponding configuration block carries the same name as the protocol.
+
+## Protocol overview
+
+| Protocol | Primary use case | Key config options |
+|---|---|---|
+| `http` | Web services, REST APIs, Prometheus scraping | `method`, `url`, `ssl`, `authorization`, `parseType`, `headers`, `payload` |
+| `ssh` | Linux/Unix servers | `host`, `port`, `username`, `password`, `privateKey`, `script`, `parseType` |
+| `jdbc` | Relational databases | `platform`, `host`, `port`, `username`, `password`, `sql`, `queryType` |
+| `jmx` | Java applications (JVM, Tomcat, etc.) | `host`, `port`, `username`, `password`, `jmxUrl` |
+| `snmp` | Network devices (switches, routers) | `host`, `port`, `community`, `version`, `oids` |
+| `prometheus` | Prometheus `/metrics` endpoints | `host`, `port`, `path`, `ssl`, `method`, `authorization` |
+| `icmp` | Host reachability (Ping) | `host`, `timeout` |
+| `udp` | UDP port availability | `host`, `port`, `timeout` |
+| `redis` | Redis commands | `host`, `port`, `password`, `pattern` |
+| `mongodb` | MongoDB queries | `host`, `port`, `username`, `password`, `database`, `command` |
+| `dns` | DNS record resolution | `dnsServerIP`, `port`, `domain`, `queryType` |
+| `ftp` | FTP server reachability | `host`, `port`, `username`, `password` |
+| `smtp` | SMTP server check | `host`, `port`, `email`, `ssl` |
+| `pop3` | POP3 server check | `host`, `port`, `username`, `password`, `ssl` |
+| `imap` | IMAP server check | `host`, `port`, `username`, `password`, `ssl` |
+| `ntp` | NTP server time sync | `host`, `port`, `timeout` |
+| `ipmi` | Server hardware monitoring | `host`, `port`, `username`, `password` |
+| `mqtt` | MQTT broker monitoring | `host`, `port`, `username`, `password`, `clientId`, `topic` |
+| `websocket` | WebSocket endpoint monitoring | `host`, `port`, `path`, `ssl` |
+| `script` | Custom script execution | `host`, `port`, `username`, `password`, `scriptPath` |
+| `push` | Passive push (Prometheus Pushgateway-compatible) | No outbound connection — HertzBeat receives the data |
+
+---
+
+## HTTP / HTTPS
+
+Used by website monitors, HTTP API monitors, Nginx, Spring Boot Actuator, and many others. HertzBeat sends an HTTP request and parses the response using one of several strategies controlled by `parseType`.
+
+**`parseType` options:**
+
+| Value | Description |
+|---|---|
+| `website` | Checks HTTP status code and measures response time |
+| `jsonPath` | Extracts values using a JSONPath expression in `parseScript` |
+| `xpath` | Extracts values using an XPath expression |
+| `prometheus` | Parses the Prometheus text exposition format |
+| `default` | Parses a HertzBeat-specific structured response |
+
+**Example from `app-website.yml`:**
+
+```yaml
+protocol: http
+http:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  url: ^_^uri^_^
+  timeout: ^_^timeout^_^
+  method: GET
+  ssl: ^_^ssl^_^
+  authorization:
+    type: ^_^authType^_^
+    basicAuthUsername: ^_^username^_^
+    basicAuthPassword: ^_^password^_^
+  parseType: website
+  keyword: ^_^keyword^_^
+```
+
+**Example from `app-deepseek.yml` (Bearer Token + JSONPath):**
+
+```yaml
+protocol: http
+http:
+  host: api.deepseek.com
+  port: 443
+  url: /user/balance
+  method: GET
+  ssl: true
+  authorization:
+    type: Bearer Token
+    bearerTokenToken: ^_^token^_^
+  parseType: jsonPath
+  parseScript: '$.balance_infos.*'
+```
+
+---
+
+## SSH
+
+Used for Linux, macOS, FreeBSD, and other Unix-based OS monitors. HertzBeat opens an SSH connection, executes a shell command (`script`), and parses the output.
+
+**`parseType` options:** `oneRow` (single line of space-separated values) or `multiRow` (table with a header row followed by data rows).
+
+**Example from `app-linux.yml` (CPU metrics):**
+
+```yaml
+protocol: ssh
+ssh:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  username: ^_^username^_^
+  password: ^_^password^_^
+  privateKey: ^_^privateKey^_^
+  privateKeyPassphrase: ^_^privateKeyPassphrase^_^
+  timeout: ^_^timeout^_^
+  reuseConnection: ^_^reuseConnection^_^
+  useProxy: ^_^useProxy^_^
+  proxyHost: ^_^proxyHost^_^
+  proxyPort: ^_^proxyPort^_^
+  script: "LANG=C lscpu | awk -F: '$1==\"Model name\" {print $2}';awk '/processor/{core++} END{print core}' /proc/cpuinfo;uptime | sed 's/,/ /g' | awk '{for(i=NF-2;i<=NF;i++)print $i }' | xargs;vmstat 1 1 | awk 'NR==3{print $11}';vmstat 1 1 | awk 'NR==3{print $12}';vmstat 1 2 | awk 'NR==4{print $15}'"
+  parseType: oneRow
+```
+
+SSH supports both password and private key authentication. A proxy jump host is also supported via the `useProxy`/`proxyHost` fields.
+
+---
+
+## JDBC
+
+Used for relational database monitors (MySQL, PostgreSQL, Oracle, SQL Server, MariaDB, ClickHouse, and others). HertzBeat connects via JDBC and runs SQL queries.
+
+**`queryType` options:**
+
+| Value | Description |
+|---|---|
+| `oneRow` | SQL returns a single row; each column maps to a field |
+| `multiRow` | SQL returns multiple rows; one metric data point per row |
+| `columns` | SQL returns rows of `Variable_name / Value` pairs (MySQL `SHOW STATUS` style) |
+
+**Example from `app-mysql.yml` (basic info metrics):**
+
+```yaml
+protocol: jdbc
+jdbc:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  platform: mysql
+  username: ^_^username^_^
+  password: ^_^password^_^
+  database: ^_^database^_^
+  timeout: ^_^timeout^_^
+  queryType: columns
+  sql: show global variables where Variable_name like 'version%' or Variable_name = 'max_connections' or Variable_name = 'datadir' or Variable_name = 'port' or Variable_name = 'thread_cache_size' or Variable_name = 'table_open_cache' or Variable_name = 'innodb_buffer_pool_size';
+  url: ^_^url^_^
+  sshTunnel:
+    enable: ^_^enableSshTunnel^_^
+    host: ^_^sshHost^_^
+    port: ^_^sshPort^_^
+    username: ^_^sshUsername^_^
+    password: ^_^sshPassword^_^
+    privateKey: ^_^sshPrivateKey^_^
+```
+
+JDBC monitors optionally support an SSH tunnel for databases in private network segments.
+
+---
+
+## JMX
+
+Used for JVM, Tomcat, and other Java application monitors. HertzBeat connects to the JMX remote port and reads MBean attributes.
+
+```yaml
+protocol: jmx
+jmx:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  username: ^_^username^_^
+  password: ^_^password^_^
+  jmxUrl: service:jmx:rmi:///jndi/rmi://^_^host^_^:^_^port^_^/jmxrmi
+  url: ^_^url^_^
+```
+
+---
+
+## SNMP
+
+Used for network devices — Cisco, HP, Huawei, TP-Link, and H3C switches. HertzBeat sends SNMP GET or WALK requests using the configured community string or SNMPv3 credentials.
+
+```yaml
+protocol: snmp
+snmp:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  timeout: ^_^timeout^_^
+  version: ^_^version^_^
+  community: ^_^community^_^
+  oids:
+    ifIndex: 1.3.6.1.2.1.2.2.1.1
+    ifDescr: 1.3.6.1.2.1.2.2.1.2
+    ifSpeed: 1.3.6.1.2.1.2.2.1.5
+```
+
+---
+
+## Prometheus
+
+Used to scrape any endpoint that exposes metrics in the Prometheus text format (`/metrics`). HertzBeat reads all exposed time series and stores them dynamically without requiring a predefined field list.
+
+**Example from `app-prometheus.yml`:**
+
+```yaml
+protocol: prometheus
+prometheus:
+  host: ^_^host^_^
+  port: ^_^port^_^
+  path: ^_^path^_^
+  timeout: ^_^timeout^_^
+  method: GET
+  ssl: ^_^ssl^_^
+  headers:
+    content-type: ^_^contentType^_^
+    ^_^headers^_^: ^_^headers^_^
+  params:
+    ^_^params^_^: ^_^params^_^
+  authorization:
+    type: ^_^authType^_^
+    basicAuthUsername: ^_^username^_^
+    basicAuthPassword: ^_^password^_^
+```
+
+---
+
+## ICMP / Ping
+
+Used by the Ping monitor to check host reachability. HertzBeat sends ICMP echo requests and records response time and packet loss.
+
+---
+
+## TCP / UDP port
+
+Used by the Port and UDP Port monitors. HertzBeat attempts to open a TCP or UDP connection to the specified host and port and reports whether it succeeded and how long the connection took.
+
+---
+
+## Redis protocol
+
+Used by the Redis, Redis Sentinel, and Redis Cluster monitors. HertzBeat sends Redis commands (e.g., `INFO`) over the Redis wire protocol and parses the response sections.
+
+---
+
+## MongoDB protocol
+
+Used by the MongoDB monitor. HertzBeat connects to MongoDB and runs diagnostic commands (e.g., `serverStatus`) to collect metrics.
+
+---
+
+## DNS
+
+Used by the DNS monitor. HertzBeat performs DNS lookups against a specified nameserver and records resolution time and whether the expected record was returned.
+
+---
+
+## FTP, SMTP, POP3, NTP, IMAP
+
+Protocol-specific connectivity monitors. HertzBeat uses dedicated client implementations for each protocol to verify that the service is responding correctly.
+
+---
+
+## IPMI
+
+Used to monitor server hardware (temperature, fan speed, power, voltage) via the IPMI protocol without requiring an OS agent. Used by the iDRAC monitor (`app-idrac.yml`).
+
+---
+
+## MQTT
+
+Used by the MQTT monitor. HertzBeat connects to an MQTT broker, subscribes to a topic, and verifies that the broker is accepting connections and delivering messages.
+
+---
+
+## WebSocket
+
+Used by the WebSocket monitor. HertzBeat opens a WebSocket connection to the configured endpoint and measures handshake time and connectivity.
+
+---
+
+## Script
+
+Used by the Linux Script (`app-linux_script.yml`) and Windows Script (`app-windows_script.yml`) monitors. HertzBeat connects via SSH (Linux) or WMI (Windows) and executes a user-defined script, then parses its output as metric values.
+
+---
+
+## Push
+
+Used by the Push monitor (`app-push.yml`). Instead of HertzBeat polling the target, the target sends metric data to HertzBeat's push endpoint — compatible with the Prometheus Pushgateway protocol. This is useful for short-lived jobs or services behind firewalls that cannot accept inbound connections.
+
+<Note>
+  Push monitors do not establish outbound connections. The monitored service is responsible for sending data to the HertzBeat push endpoint on a schedule.
+</Note>

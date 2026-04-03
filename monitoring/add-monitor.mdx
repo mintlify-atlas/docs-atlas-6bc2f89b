@@ -1,0 +1,93 @@
+---
+title: "Add a Monitor"
+description: "Step-by-step guide to adding a new monitor in the HertzBeat dashboard, including form fields, labels, collection intervals, and bulk import."
+---
+
+This page walks through adding a monitor from the HertzBeat dashboard. The process is the same for every monitor type — only the configuration fields differ depending on what protocol the template uses.
+
+## Add a monitor
+
+<Steps>
+  <Step title="Navigate to Monitoring and click Add Monitor">
+    In the left sidebar, go to **Monitoring**. Click the **Add Monitor** button at the top right of the monitor list.
+
+    A category panel opens showing all built-in monitor types grouped by category (Web Services, Databases, Operating Systems, Middleware, and so on).
+  </Step>
+
+  <Step title="Select a monitor type">
+    Click the monitor type you want to add — for example, **MySQL DB** under the Databases category, or **OS Linux** under Operating Systems.
+
+    HertzBeat loads the configuration form for that type. The fields shown are defined by the `params` section of the underlying YAML template.
+  </Step>
+
+  <Step title="Fill in the required fields">
+    Every monitor requires at minimum a **target host**. Additional required fields depend on the monitor type:
+
+    **Example — Website monitor (`app-website.yml`)**
+
+    | Field | Type | Required | Description |
+    |---|---|---|---|
+    | Target Host | host | Yes | Domain name or IP address of the site |
+    | Port | number | Yes | Default: `80` |
+    | URI | text | No | Path component, e.g. `/health` |
+    | HTTPS | boolean | Yes | Enable TLS |
+    | Timeout (ms) | number | No | Request timeout in milliseconds |
+    | Auth Type | radio | No | Basic Auth or Digest Auth |
+    | Username | text | No | Used with Auth Type |
+    | Password | password | No | Used with Auth Type |
+    | Keyword | text | No | Count occurrences of this string in the response body |
+
+    **Example — MySQL monitor (`app-mysql.yml`)**
+
+    | Field | Type | Required | Description |
+    |---|---|---|---|
+    | Target Host | host | Yes | MySQL server hostname or IP |
+    | Port | number | Yes | Default: `3306` |
+    | Database Name | text | No | Target database (optional) |
+    | Username | text | No | Database user |
+    | Password | password | No | Database password |
+    | Query Timeout (ms) | number | No | Default: `6000` |
+    | Enable SSH Tunnel | boolean | No | Route the JDBC connection through SSH |
+
+    Fields marked as `hide: true` in the template are collapsed under an **Advanced** section and only shown when expanded.
+
+    <Tip>
+      Use the **Detect** button before saving to verify that HertzBeat can reach the target with the supplied credentials. A successful detection confirms the availability check will pass on the first collection cycle.
+    </Tip>
+  </Step>
+
+  <Step title="Set the collection interval">
+    Below the connection fields, set the **Collection Interval** in seconds. The default is `60` seconds.
+
+    Choose a value appropriate to how frequently the metric data changes and how much load the target can sustain. For lightweight HTTP checks, 30–60 seconds is typical. For database or OS monitors with many metric groups, 60–120 seconds is common.
+  </Step>
+
+  <Step title="Assign labels (optional)">
+    Labels are key-value pairs attached to the monitor. They serve two purposes:
+
+    - **Grouping and filtering** — filter the monitor list in the dashboard by label values (e.g., `env=production`, `team=platform`).
+    - **Alert routing** — alert rules can match labels to determine which monitors they apply to and where notifications are sent.
+
+    Add as many labels as needed. Label keys and values are free-form strings.
+  </Step>
+
+  <Step title="Save and view metrics">
+    Click **Save**. HertzBeat creates the monitor and schedules the first collection cycle immediately.
+
+    The monitor appears in the list with a status indicator. Click the monitor name to open the detail view and see the collected metric groups in real time.
+  </Step>
+</Steps>
+
+## Batch monitoring via import
+
+Instead of adding monitors one at a time, you can import a list of monitors from a JSON or Excel file.
+
+In the monitor list, click **More Actions → Import**. The file format mirrors the monitor creation API — each row or object specifies the monitor type (`app`), the required params, the interval, and any labels.
+
+<Note>
+  The import file schema matches the `MonitorDto` structure accepted by the `POST /api/monitor` REST endpoint. You can export existing monitors from **More Actions → Export** to get a correctly formatted template.
+</Note>
+
+## Copy an existing monitor
+
+To create a monitor that is similar to an existing one, select the monitor in the list and click **Copy**. HertzBeat creates a duplicate with the same configuration. You can then edit it to adjust the host or any other field.

@@ -1,0 +1,207 @@
+---
+title: "Grouping, Silencing & Inhibition"
+description: "Reduce alert noise with group convergence, silence maintenance windows, and inhibit cascading alerts in HertzBeat."
+---
+
+HertzBeat provides three mechanisms to control the volume and relevance of the alerts you act on:
+
+- **Group convergence** — batch related firing alerts together before dispatching notifications.
+- **Silencing** — suppress notifications during planned maintenance windows or known incidents.
+- **Inhibition** — automatically suppress lower-priority alerts when a higher-priority alert is already firing.
+
+## Alert grouping (convergence)
+
+Alert group convergence (`AlertGroupConverge`) collects individual `SingleAlert` instances that share common label values and batches them into a single `GroupAlert` for notification. This prevents a flurry of individual notifications when many monitors fire at the same time.
+
+### Group converge fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Policy name, max 100 characters. |
+| `groupLabels` | list of strings | Label keys used to group alerts together. Alerts that share identical values for all `groupLabels` keys are placed in the same group. |
+| `groupWait` | long (seconds) | Initial wait time after the first alert arrives before the group notification is sent. Allows additional alerts to accumulate. |
+| `groupInterval` | long (seconds) | Minimum interval between successive group notifications for the same group. |
+| `repeatInterval` | long (seconds) | Interval at which a notification is re-sent for a group that is still firing. Set to `0` to disable repeat notifications. |
+| `enable` | boolean | Whether this convergence policy is active. |
+
+### How grouping works
+
+1. A `SingleAlert` arrives from an alert rule evaluation or an external source.
+2. HertzBeat computes a group key from the label values specified in `groupLabels`.
+3. If no active group exists for that key, a new `GroupAlert` is created and a `groupWait` timer starts.
+4. Additional alerts that match the same group key are appended to the group during the wait period.
+5. After `groupWait` expires, a single notification is dispatched for the entire group.
+6. Subsequent alerts for the same group are buffered until `groupInterval` elapses, then dispatched together.
+
+<Tip>
+Group by broad labels (e.g., `["env", "region"]`) when you want to batch infrastructure-wide incidents. Group by narrow labels (e.g., `["instance"]`) when alerts from the same host should be consolidated.
+</Tip>
+
+### Creating a group convergence policy
+
+<Steps>
+  <Step title="Open group convergence settings">
+    In the dashboard, navigate to **Alerting → Group Convergence** and click **Add Policy**.
+  </Step>
+  <Step title="Name the policy">
+    Enter a descriptive **Name** such as `prod-region-grouping`.
+  </Step>
+  <Step title="Select group labels">
+    In the **Group Labels** field, enter the label keys whose values will determine how alerts are batched. For example, `["env", "region"]` groups all alerts sharing the same `env` and `region` values.
+  </Step>
+  <Step title="Set timing parameters">
+    - **Group Wait** — seconds to wait before sending the first grouped notification (e.g., `30`).
+    - **Group Interval** — seconds between successive group notifications (e.g., `300`).
+    - **Repeat Interval** — seconds between repeat notifications for a still-firing group (e.g., `3600`). Set to `0` to suppress repeats.
+  </Step>
+  <Step title="Enable and save">
+    Toggle **Enable** on and click **Save**.
+  </Step>
+</Steps>
+
+### Group convergence API
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/alert/group` | Create a group convergence policy. |
+| `PUT` | `/api/alert/group` | Update an existing policy. |
+| `GET` | `/api/alert/group/{id}` | Retrieve a policy by ID. |
+
+---
+
+## Silencing
+
+A silence (`AlertSilence`) suppresses notifications for alerts that match its label criteria during a defined time window. Silences do not stop alert evaluation — they only prevent notifications from being dispatched.
+
+**Use silencing for:** planned maintenance windows, known incidents under investigation, or test environments where alerts are expected.
+
+### Silence fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Policy name, max 100 characters. |
+| `enable` | boolean | Whether this silence is active. |
+| `matchAll` | boolean | When `true`, the silence applies to all alerts regardless of their labels. When `false`, only alerts whose labels match the `labels` map are silenced. |
+| `type` | byte | Silence schedule: `0` = one-time (fires once between `periodStart` and `periodEnd`), `1` = recurring (repeats on specified `days`). |
+| `labels` | map | Label key-value pairs that an alert must carry to be silenced. Ignored when `matchAll` is `true`. |
+| `days` | list of bytes | Days of the week for recurring silences. `1` = Monday, `2` = Tuesday, …, `6` = Saturday, `7` = Sunday. Empty or absent means every day. |
+| `periodStart` | ZonedDateTime | Start of the silence window (e.g., `00:00:00`). |
+| `periodEnd` | ZonedDateTime | End of the silence window (e.g., `06:00:00`). |
+
+### Creating a silence
+
+<Steps>
+  <Step title="Navigate to silences">
+    Go to **Alerting → Silences** and click **Add Silence**.
+  </Step>
+  <Step title="Name the silence">
+    Enter a descriptive name such as `weekly-db-maintenance`.
+  </Step>
+  <Step title="Choose the schedule type">
+    Select **One-time** for a single maintenance window or **Recurring** for a repeating schedule such as every Sunday night.
+
+    For recurring silences, select the applicable days of the week.
+  </Step>
+  <Step title="Set the time window">
+    Enter **Period Start** and **Period End** to define the hours during which the silence is active.
+  </Step>
+  <Step title="Optionally scope to specific labels">
+    Disable **Match All** and add label matchers to limit the silence to specific alerts. For example, `env: staging` silences only staging alerts.
+  </Step>
+  <Step title="Enable and save">
+    Toggle **Enable** on and click **Save**. The silence takes effect immediately for the next applicable window.
+  </Step>
+</Steps>
+
+### Silence API
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/alert/silence` | Create a silence. |
+| `PUT` | `/api/alert/silence` | Update an existing silence. |
+| `GET` | `/api/alert/silence/{id}` | Retrieve a silence by ID. |
+
+---
+
+## Inhibition
+
+An inhibition rule (`AlertInhibit`) prevents notifications for a set of target alerts when a specific source alert is already firing. Unlike silences, inhibition is condition-driven: it activates dynamically when the source alert condition is met.
+
+**Use inhibition for:** cascading failures where a root-cause alert (e.g., a host down) would otherwise trigger dozens of secondary alerts (e.g., all services on that host). By inhibiting the secondary alerts, on-call engineers see only the root cause.
+
+### Inhibit rule fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Rule name, max 100 characters. |
+| `sourceLabels` | map | Label matchers that an alert must satisfy to act as the inhibiting (source) alert. Example: `{"severity": "critical"}`. |
+| `targetLabels` | map | Label matchers that identify alerts to be suppressed. Example: `{"severity": "warning"}`. |
+| `equalLabels` | list of strings | Label keys whose values must be identical between the source and target alert for the inhibition to apply. Example: `["instance", "job"]` ensures only alerts from the same instance are inhibited. |
+| `enable` | boolean | Whether the rule is active. |
+
+### How inhibition works
+
+1. A `firing` alert is evaluated against all enabled inhibit rules as a potential source.
+2. If the alert's labels satisfy `sourceLabels`, the rule is considered active.
+3. Any other firing alert whose labels satisfy `targetLabels` **and** whose values for all `equalLabels` keys match those of the source alert is suppressed.
+4. Suppressed alerts are not dispatched to notification channels but remain visible in the alert list.
+
+<Warning>
+Inhibition operates on firing alerts. It does not prevent alert rule evaluation or the creation of `SingleAlert` records — only their notification dispatch.
+</Warning>
+
+### Example: suppress warning alerts when a critical alert fires on the same instance
+
+```json
+{
+  "name": "suppress-warnings-on-critical-host",
+  "sourceLabels": { "severity": "critical" },
+  "targetLabels": { "severity": "warning" },
+  "equalLabels": ["instance"],
+  "enable": true
+}
+```
+
+When a `severity=critical` alert fires for `instance=web-01`, all `severity=warning` alerts for `instance=web-01` are suppressed.
+
+### Creating an inhibit rule
+
+<Steps>
+  <Step title="Navigate to inhibit rules">
+    Go to **Alerting → Inhibit Rules** and click **Add Rule**.
+  </Step>
+  <Step title="Name the rule">
+    Enter a name such as `host-down-suppresses-service-warnings`.
+  </Step>
+  <Step title="Define source labels">
+    Enter the label matchers that identify the high-priority alert that should trigger inhibition. For example, `severity: critical`.
+  </Step>
+  <Step title="Define target labels">
+    Enter the label matchers that identify the alerts to suppress when the source is firing. For example, `severity: warning`.
+  </Step>
+  <Step title="Set equal labels">
+    Enter the label keys that must have the same value in both source and target alerts. For example, `["instance"]` ensures inhibition is scoped to the same host.
+  </Step>
+  <Step title="Enable and save">
+    Toggle **Enable** on and click **Save**.
+  </Step>
+</Steps>
+
+### Inhibit API
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/alert/inhibit` | Create an inhibit rule. |
+| `PUT` | `/api/alert/inhibit` | Update an existing inhibit rule. |
+| `GET` | `/api/alert/inhibit/{id}` | Retrieve a rule by ID. |
+
+---
+
+## Choosing the right mechanism
+
+| Scenario | Recommended mechanism |
+|----------|-----------------------|
+| Planned database maintenance window every Sunday 02:00–04:00 | Silence (recurring, scoped to `env: prod`) |
+| Deploying a new service version — suppress alerts for 30 minutes | Silence (one-time) |
+| Host down causes 20 service health alerts to fire simultaneously | Inhibition (source: `severity=critical`, target: `severity=warning`, equal: `instance`) |
+| 50 monitors fire at once during a regional outage | Group convergence (group by `region`) |

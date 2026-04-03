@@ -1,0 +1,108 @@
+---
+title: "Deploy via Binary Package"
+description: "Install Apache HertzBeat from a pre-built binary package on Linux, macOS, or Windows without Docker."
+---
+
+## Prerequisites
+
+- Java 17 or later on your `PATH`. Verify with `java -version`.
+- Linux, macOS, or Windows (x86-64 or ARM64).
+
+## Steps
+
+<Steps>
+  <Step title="Download the release package">
+    Download `apache-hertzbeat-xx-bin.tar.gz` (or `.zip` on Windows) from the [HertzBeat downloads page](https://hertzbeat.apache.org/docs/download).
+
+    Verify the release with the provided checksum before proceeding.
+  </Step>
+
+  <Step title="Extract the archive">
+    <Tabs>
+      <Tab title="Linux / macOS">
+        ```shell
+        tar -zxvf apache-hertzbeat-xx-bin.tar.gz
+        cd apache-hertzbeat-xx-bin
+        ```
+      </Tab>
+      <Tab title="Windows">
+        Extract the `.zip` archive with your preferred tool, then open a command prompt in the extracted `apache-hertzbeat-xx-bin` directory.
+      </Tab>
+    </Tabs>
+
+    The extracted layout looks like this:
+
+    ```
+    apache-hertzbeat-xx-bin/
+    ├── bin/
+    │   ├── startup.sh      # Linux / macOS startup script
+    │   └── startup.bat     # Windows startup script
+    ├── config/
+    │   └── application.yml # Main configuration file
+    ├── ext-lib/            # Place external JDBC drivers here
+    ├── logs/
+    └── data/
+    ```
+  </Step>
+
+  <Step title="Configure (optional)">
+    Open `config/application.yml` and adjust settings for your environment. The defaults work for an out-of-the-box evaluation:
+
+    - **Database**: defaults to the embedded H2 store. Switch to PostgreSQL or MySQL for production.
+    - **Time-series storage**: defaults to embedded DuckDB. Enable VictoriaMetrics, GreptimeDB, or another TSDB for long-term retention.
+    - **Server port**: `server.port` defaults to `1157`.
+    - **Collector port**: `scheduler.server.port` defaults to `1158`.
+
+    <Note>
+      If you want to use MySQL, MariaDB, or OceanBase as monitored targets via JDBC, you can place `mysql-connector-j` in the `ext-lib` directory. Without it, the built-in MySQL-compatible query engine is used automatically. Oracle and DB2 always require their JDBC driver jar in `ext-lib`.
+    </Note>
+  </Step>
+
+  <Step title="Start HertzBeat">
+    <Tabs>
+      <Tab title="Linux / macOS">
+        ```shell
+        ./bin/startup.sh
+        ```
+      </Tab>
+      <Tab title="Windows">
+        ```bat
+        bin\startup.bat
+        ```
+      </Tab>
+    </Tabs>
+
+    Logs are written to the `logs/` directory. Watch `logs/hertzbeat.log` to confirm a successful startup.
+  </Step>
+
+  <Step title="Open the dashboard">
+    Navigate to [http://localhost:1157](http://localhost:1157) in your browser.
+
+    Log in with the default credentials:
+
+    | Field | Value |
+    |-------|-------|
+    | Username | `admin` |
+    | Password | `hertzbeat` |
+
+    <Warning>Change the default password immediately after your first login.</Warning>
+  </Step>
+</Steps>
+
+## Stopping HertzBeat
+
+<Tabs>
+  <Tab title="Linux / macOS">
+    ```shell
+    ./bin/shutdown.sh
+    ```
+  </Tab>
+  <Tab title="Windows">
+    Close the command prompt window that is running the startup script, or locate and terminate the Java process.
+  </Tab>
+</Tabs>
+
+## Next steps
+
+- To add external databases or a time-series store, see [Deploy with Docker Compose](/deployment/docker-compose).
+- To scale out with additional collector nodes, see [Collector Cluster](/deployment/collector-cluster).

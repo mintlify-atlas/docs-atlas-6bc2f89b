@@ -1,0 +1,355 @@
+---
+title: "Custom Monitor Templates"
+description: "Every monitoring type in HertzBeat — built-in or custom — is defined by a YAML template. Learn the full template schema and how to create, import, and edit your own monitoring types."
+---
+
+Every monitoring type in HertzBeat is a YAML template file named `app-{type}.yml`. The 140+ built-in types (MySQL, Linux, Website, Kubernetes, etc.) are all defined this way. There is no special distinction between a built-in type and a custom one — if you add a template, it becomes a first-class monitoring type inside HertzBeat.
+
+<Note>
+  You do not need to restart HertzBeat when adding or editing templates. Templates are loaded and applied at runtime through the dashboard.
+</Note>
+
+## Template file naming
+
+Template files follow the naming convention `app-{identifier}.yml` where `{identifier}` is the unique key for your monitoring type. The identifier must be lowercase with no spaces. Examples: `app-my_service.yml`, `app-custom_api.yml`.
+
+## Template schema
+
+The following describes every top-level section of a monitoring template. The `app-a_example.yml` file in the HertzBeat repository is the canonical documentation example.
+
+### Top-level fields
+
+```yaml
+# Monitoring type category
+# Allowed values: service, db, os, mid, webserver, cache,
+#                 bigdata, cloud-native, network, custom
+category: custom
+
+# Unique identifier for this monitoring type (matches the filename stem after "app-")
+app: my_service
+
+# Internationalized display name shown in the dashboard
+name:
+  zh-CN: 我的服务
+  en-US: My Service
+
+# Optional: help text displayed when a user adds this monitoring type
+help:
+  zh-CN: 帮助文字（中文）
+  en-US: Help text shown in the UI when adding a monitor of this type.
+
+# Optional: link to external documentation
+helpLink:
+  zh-CN: https://example.com/zh
+  en-US: https://example.com/en
+```
+
+### `params` — connection parameters
+
+The `params` section defines the input fields that appear when a user adds a monitor of this type. HertzBeat renders these as form controls in the dashboard UI.
+
+```yaml
+params:
+  - field: host          # Parameter key — referenced in metric configs as ^_^host^_^
+    name:
+      zh-CN: 目标Host
+      en-US: Target Host
+    type: host           # Field type (see table below)
+    required: true
+
+  - field: port
+    name:
+      zh-CN: 端口
+      en-US: Port
+    type: number
+    range: '[0,65535]'   # Valid range for number fields
+    required: true
+    defaultValue: 8080   # Pre-filled default
+
+  - field: username
+    name:
+      zh-CN: 用户名
+      en-US: Username
+    type: text
+    limit: 50            # Maximum character length for text fields
+    required: false
+    hide: true           # Hidden in the UI by default (in an advanced section)
+
+  - field: password
+    name:
+      zh-CN: 密码
+      en-US: Password
+    type: password
+    required: false
+    hide: true
+
+  - field: ssl
+    name:
+      zh-CN: 启用 SSL
+      en-US: Enable SSL
+    type: boolean
+    required: false
+
+  - field: method
+    name:
+      zh-CN: 请求方式
+      en-US: HTTP Method
+    type: radio
+    required: true
+    options:
+      - label: GET
+        value: GET
+      - label: POST
+        value: POST
+
+  - field: headers
+    name:
+      zh-CN: 请求Headers
+      en-US: Request Headers
+    type: key-value
+    required: false
+    keyAlias: Header Name
+    valueAlias: Header Value
+```
+
+**Supported `type` values for params:**
+
+| Type | UI control | Notes |
+|------|-----------|-------|
+| `host` | Text input with host validation | For IP addresses or domain names |
+| `number` | Numeric input | Use `range` to constrain valid values |
+| `text` | Text input | Use `limit` to cap character length |
+| `password` | Masked text input | Value is stored encrypted |
+| `boolean` | Toggle switch | — |
+| `radio` | Radio button group | Requires `options` list |
+| `checkbox` | Checkbox group | Requires `options` list |
+| `key-value` | Key-value pair editor | Use `keyAlias` / `valueAlias` for labels |
+| `textarea` | Multi-line text area | Used for private keys, scripts |
+
+### `metrics` — metric groups
+
+Each item in the `metrics` list defines one **metric group** — a named set of fields collected together using a single protocol call.
+
+```yaml
+metrics:
+  - name: summary               # Metric group identifier
+    i18n:
+      zh-CN: 服务概要
+      en-US: Service Summary
+    # 0 = availability check (collected first; failure skips all lower-priority groups)
+    # 1–127 = lower priority, collected in parallel with same-priority groups
+    priority: 0
+    fields:
+      - field: responseTime
+        type: 0                  # 0 = number, 1 = string
+        unit: ms
+        i18n:
+          zh-CN: 响应时间
+          en-US: Response Time
+      - field: status
+        type: 1                  # string
+        label: true              # Use as the row label when displaying multi-row results
+        i18n:
+          zh-CN: 状态
+          en-US: Status
+
+    # Optional: alias names from the raw response, used in calculates expressions
+    aliasFields:
+      - rawResponseMs
+      - statusCode
+
+    # Optional: expressions to map/compute final metric values from aliasFields
+    calculates:
+      - responseTime=rawResponseMs
+      - status=statusCode
+
+    # Optional: unit conversions applied after collection
+    units:
+      - responseTime=ms->s
+
+    # The protocol used to collect this group
+    protocol: http
+    http:
+      host: ^_^host^_^           # ^_^param^_^ interpolates a param value
+      port: ^_^port^_^
+      url: /health
+      method: GET
+      ssl: ^_^ssl^_^
+      parseType: jsonPath
+      parseScript: '$.data'
+```
+
+**Field `type` values:**
+
+| Value | Meaning |
+|-------|---------|
+| `0` | Number (integer or float) |
+| `1` | String |
+
+**Parameter interpolation:** use `^_^paramName^_^` anywhere in a protocol config block to substitute the value the user entered for that param. For example `^_^host^_^` becomes the host the user provided.
+
+**`priority` semantics:** priority `0` is the availability check. It is the only group collected when HertzBeat does a reachability test. If it fails, groups at priorities `1` and above are not collected for that cycle. Groups at the same priority level are scheduled in parallel.
+
+## Complete working example
+
+The following template monitors a simple HTTP JSON API. It collects availability and response time at priority 0, then collects a version string from the API at priority 1.
+
+```yaml
+category: custom
+app: my_json_api
+name:
+  zh-CN: 我的JSON API
+  en-US: My JSON API
+help:
+  en-US: Monitors a JSON HTTP API for availability, response time, and version.
+
+params:
+  - field: host
+    name:
+      zh-CN: 目标Host
+      en-US: Target Host
+    type: host
+    required: true
+  - field: port
+    name:
+      zh-CN: 端口
+      en-US: Port
+    type: number
+    range: '[0,65535]'
+    required: true
+    defaultValue: 8080
+  - field: ssl
+    name:
+      zh-CN: 启用 HTTPS
+      en-US: Enable HTTPS
+    type: boolean
+    required: false
+
+metrics:
+  - name: availability
+    i18n:
+      zh-CN: 可用性
+      en-US: Availability
+    priority: 0
+    fields:
+      - field: responseTime
+        type: 0
+        unit: ms
+        i18n:
+          zh-CN: 响应时间
+          en-US: Response Time
+    protocol: http
+    http:
+      host: ^_^host^_^
+      port: ^_^port^_^
+      url: /health
+      method: GET
+      ssl: ^_^ssl^_^
+      parseType: default
+
+  - name: info
+    i18n:
+      zh-CN: 版本信息
+      en-US: Version Info
+    priority: 1
+    fields:
+      - field: version
+        type: 1
+        i18n:
+          zh-CN: 版本
+          en-US: Version
+      - field: uptime
+        type: 0
+        unit: s
+        i18n:
+          zh-CN: 运行时间
+          en-US: Uptime
+    protocol: http
+    http:
+      host: ^_^host^_^
+      port: ^_^port^_^
+      url: /api/info
+      method: GET
+      ssl: ^_^ssl^_^
+      parseType: jsonPath
+      parseScript: '$.data'
+```
+
+## Creating and importing a custom template
+
+<Steps>
+  <Step title="Write your template YAML">
+    Create a file named `app-{your_type}.yml` following the schema above. Start from the working example and adjust the `params` and `metrics` sections for your target service.
+  </Step>
+
+  <Step title="Navigate to Monitor Templates in the dashboard">
+    In the HertzBeat dashboard, go to **Monitoring** → **Monitor Templates** in the main navigation menu.
+  </Step>
+
+  <Step title="Import the template">
+    Click **New Monitor Type** (or **Import**). Paste your YAML into the editor, or upload the file. Click **Save**.
+
+    HertzBeat validates the template immediately. Any schema errors are shown inline.
+  </Step>
+
+  <Step title="Add a monitor using the new type">
+    Go to **Monitoring** → **Add Monitor**. Your new type appears in the list. Fill in the params and save the monitor.
+  </Step>
+</Steps>
+
+## Editing templates through the online editor
+
+You can edit any template — including built-in ones — directly in the dashboard without touching the filesystem.
+
+<Steps>
+  <Step title="Open Monitor Templates">
+    Go to **Monitoring** → **Monitor Templates**.
+  </Step>
+
+  <Step title="Select a template">
+    Click the template name to open it in the online YAML editor.
+  </Step>
+
+  <Step title="Edit and save">
+    Make your changes and click **Save**. The updated template takes effect for all new collection cycles immediately.
+  </Step>
+</Steps>
+
+<Warning>
+  Editing a built-in template overrides the shipped definition. If you upgrade HertzBeat, your edits will persist because templates are stored in the database, not the bundled files.
+</Warning>
+
+## Supported categories
+
+| Value | Description |
+|-------|-------------|
+| `service` | Application service (HTTP APIs, web servers) |
+| `db` | Databases |
+| `os` | Operating systems |
+| `mid` | Middleware (message queues, service registries) |
+| `webserver` | Web servers (Nginx, Tomcat) |
+| `cache` | Cache services (Redis, Memcached) |
+| `bigdata` | Big data platforms (Hadoop, Flink, Kafka) |
+| `cloud-native` | Cloud-native infrastructure (Kubernetes, Docker) |
+| `network` | Network devices (switches, routers via SNMP) |
+| `custom` | Custom / uncategorized types |
+
+## Supported protocols
+
+Each metric group specifies one `protocol`. The corresponding YAML block configures the collection details.
+
+| Protocol key | Use case |
+|-------------|----------|
+| `http` | HTTP/HTTPS endpoints, REST APIs, Prometheus exporters |
+| `ssh` | Linux/Unix host metrics via remote shell commands |
+| `jdbc` | SQL databases via JDBC |
+| `jmx` | Java application metrics via JMX |
+| `snmp` | Network devices via SNMP |
+| `icmp` | Ping / reachability checks |
+| `redis` | Redis commands |
+| `mongodb` | MongoDB commands |
+| `prometheus` | Prometheus exporter scraping |
+| `push` | Passive metrics push from targets |
+| `script` | Custom collection scripts |
+
+For the full configuration schema of each protocol, see [Supported Collection Protocols](/developer/custom-protocol).

@@ -1,0 +1,172 @@
+---
+title: "External Alert Integrations"
+description: "Receive alerts from Prometheus AlertManager, Alertmanager, Zabbix, and other external systems into HertzBeat for unified routing and notification."
+---
+
+HertzBeat can act as a unified alert hub by ingesting alerts from external monitoring systems in addition to generating its own. Incoming external alerts pass through the same grouping, silencing, inhibition, and notification routing pipeline as internally generated alerts.
+
+## How external alert ingestion works
+
+External systems push alert data to HertzBeat's HTTP endpoints. The `AlertReportController` receives the payload, dispatches it to the matching `ExternAlertService` implementation based on the `source` path parameter, and the service converts it into a `SingleAlert` that enters the standard alerting pipeline.
+
+```
+External system  →  POST /api/alerts/report/{source}
+                          ↓
+                 ExternAlertService.addExternAlert(content)
+                          ↓
+                 AlarmCommonReduce → Group convergence → Notification rules → Channels
+```
+
+---
+
+## Ingestion endpoints
+
+| Method | Path | Source | Description |
+|--------|------|--------|-------------|
+| `POST` | `/api/alerts/report/{source}` | Any registered source | Generic endpoint. The `source` path parameter selects the parser. Supported values: `prometheus`, `alertmanager`, `zabbix`, `skywalking`, `huaweicloud`, `tencent`, `volcengine`, `uptimekuma`. |
+| `POST` | `/api/alerts/report` | `default` | Shorthand for the default source parser. |
+| `POST` | `/api/v2/alerts` | `prometheus` | Prometheus AlertManager-compatible endpoint. AlertManager can send directly to this path without path customisation. |
+
+<Note>
+The `source` path segment is case-sensitive. Sending to an unregistered source returns HTTP 400 with the message `Not support the <source> source alert`.
+</Note>
+
+---
+
+## Prometheus AlertManager integration
+
+HertzBeat implements the [Prometheus AlertManager webhook receiver](https://prometheus.io/docs/alerting/latest/configuration/#webhook_config) protocol. AlertManager sends a JSON body containing a `alerts` array; HertzBeat maps each entry to a `SingleAlert` and attaches `"__source__": "alertmanager"` to its labels.
+
+### Endpoint
+
+```
+POST /api/v2/alerts
+```
+
+Alternatively, use the generic endpoint:
+
+```
+POST /api/alerts/report/alertmanager
+```
+
+### AlertManager configuration
+
+Add a webhook receiver to your AlertManager configuration pointing at HertzBeat:
+
+```yaml
+# alertmanager.yml
+receivers:
+  - name: hertzbeat-webhook
+    webhook_configs:
+      - url: 'http://<hertzbeat-host>:1157/api/v2/alerts'
+        send_resolved: true
+
+route:
+  receiver: hertzbeat-webhook
+```
+
+Replace `<hertzbeat-host>` with the hostname or IP address of your HertzBeat instance and `1157` with the configured HTTP port.
+
+<Tip>
+Set `send_resolved: true` so that HertzBeat receives a resolved notification when an alert clears. HertzBeat sets the `SingleAlert` status to `resolved` when `endsAt` is a past timestamp.
+</Tip>
+
+### Payload format
+
+AlertManager sends a JSON object at the path `/api/v2/alerts`. HertzBeat's `AlertManagerExternAlertService` expects this shape:
+
+```json
+{
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "HighCPUUsage",
+        "instance": "server1.example.com",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "CPU usage above 90%",
+        "description": "Instance server1.example.com CPU usage has been above 90% for 5 minutes."
+      },
+      "startsAt": "2024-01-15T10:30:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://prometheus:9090/graph?g0.expr=..."
+    }
+  ]
+}
+```
+
+HertzBeat extracts `description` (or `summary`) from `annotations` as the alert content and maps `labels`, `startsAt`, and `endsAt` onto the `SingleAlert`.
+
+---
+
+## Prometheus direct integration
+
+For setups where Prometheus sends alerts without an AlertManager, use the `prometheus` source endpoint. The payload is a JSON array of Prometheus alert objects (the same format that AlertManager uses internally):
+
+```
+POST /api/alerts/report/prometheus
+```
+
+```json
+[
+  {
+    "status": "firing",
+    "labels": {
+      "alertname": "DiskSpaceLow",
+      "instance": "storage01",
+      "job": "node"
+    },
+    "annotations": {
+      "summary": "Disk space below 10%"
+    },
+    "startsAt": "2024-01-15T09:00:00Z",
+    "endsAt": "0001-01-01T00:00:00Z",
+    "generatorURL": "http://prometheus:9090/..."
+  }
+]
+```
+
+HertzBeat attaches `"__source__": "prometheus"` to labels.
+
+---
+
+## Other supported external sources
+
+| Source key | System | Endpoint |
+|------------|--------|----------|
+| `alertmanager` | Prometheus AlertManager | `POST /api/alerts/report/alertmanager` or `POST /api/v2/alerts` |
+| `prometheus` | Prometheus (direct) | `POST /api/alerts/report/prometheus` |
+| `zabbix` | Zabbix | `POST /api/alerts/report/zabbix` |
+| `skywalking` | Apache SkyWalking | `POST /api/alerts/report/skywalking` |
+| `huaweicloud` | Huawei Cloud monitoring | `POST /api/alerts/report/huaweicloud` |
+| `tencent` | Tencent Cloud monitoring | `POST /api/alerts/report/tencent` |
+| `volcengine` | Volcengine (ByteDance Cloud) | `POST /api/alerts/report/volcengine` |
+| `uptimekuma` | Uptime Kuma | `POST /api/alerts/report/uptimekuma` |
+| `default` | Generic JSON | `POST /api/alerts/report` |
+
+---
+
+## Default (generic) ingestion
+
+Use the `default` source to push arbitrary alert data from any system that can make an HTTP POST request. The payload is a raw JSON string parsed by `DefaultExternAlertService`.
+
+```
+POST /api/alerts/report
+Content-Type: application/json
+```
+
+---
+
+## HertzBeat as a unified alert hub
+
+By routing all external alerts through the same ingestion pipeline, HertzBeat consolidates alerts from multiple monitoring systems into a single place:
+
+- **Unified label space** — every ingested alert, regardless of source, carries a `__source__` label that identifies where it came from. Notification rules, silences, and inhibit rules can match on this label.
+- **Same grouping and silencing** — alerts from Prometheus, Zabbix, and HertzBeat's own monitors are all subject to the same `AlertGroupConverge` and `AlertSilence` policies.
+- **Single notification pipeline** — all alerts, internal and external, route through `NoticeRule` to the same set of configured receivers. You do not need to configure separate notification paths per monitoring tool.
+
+<Warning>
+External alerts bypass HertzBeat's alert rule evaluation. They enter the pipeline directly as `SingleAlert` instances. The `times` (trigger count) threshold on alert rules does not apply to externally ingested alerts.
+</Warning>

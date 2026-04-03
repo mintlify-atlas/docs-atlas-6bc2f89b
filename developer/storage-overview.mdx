@@ -1,0 +1,141 @@
+---
+title: "Metrics Storage Overview"
+description: "Learn how HertzBeat stores collected metrics data, the difference between real-time and historical storage, and which time-series backend to choose for your deployment."
+---
+
+HertzBeat separates metrics storage into two tiers: **real-time storage** for the latest sample of each metric, and **history storage** for the full time-series record. Each tier is independently configurable in `application.yml`.
+
+## Real-time vs. history storage
+
+| Tier | Purpose | Default backend |
+|---|---|---|
+| Real-time | Holds the most recent collected value for instant display | In-memory |
+| History | Retains time-series data for trend charts, alerting, and analysis | DuckDB |
+
+Real-time storage is always required. History storage is optional but strongly recommended — without it, trend charts will be empty and time-based alert rules will not function.
+
+## History storage backends
+
+Only **one** history storage backend can be enabled at a time. HertzBeat ships with support for the following backends:
+
+| Backend | Production ready | Notes |
+|---|---|---|
+| **DuckDB** | Single-node only | Default. Embedded SQL OLAP database. Zero external dependencies. Suitable for evaluation and single-node deployments. |
+| **VictoriaMetrics** | Yes | High-performance time-series database. Supports standalone and cluster modes. Recommended for production. |
+| **IoTDB** | Yes | Apache IoTDB. Well-suited for IoT and industrial monitoring scenarios. |
+| **TDengine** | Yes | Time-series database optimized for IoT and monitoring workloads. |
+| **GreptimeDB** | Yes | Cloud-native distributed time-series database. |
+| **InfluxDB** | Yes | Widely used time-series database with a mature ecosystem. |
+| **QuestDB** | Yes | High-performance time-series database with SQL support. |
+| **Doris** | Yes | Apache Doris OLAP engine. Supports large-scale analytical queries over metrics data. |
+
+## Warehouse configuration structure
+
+The storage configuration lives under the `warehouse.store` key in `application.yml`. The file ships with all backends configured but only DuckDB enabled:
+
+```yaml
+warehouse:
+  store:
+    # History storage — enable only ONE backend
+    duckdb:
+      enabled: true
+      expire-time: 90d
+      store-path: data/history.duckdb
+    victoria-metrics:
+      enabled: false
+      url: http://localhost:8428
+      # ...
+    td-engine:
+      enabled: false
+      # ...
+    greptime:
+      enabled: false
+      # ...
+    questdb:
+      enabled: false
+      # ...
+    iot-db:
+      enabled: false
+      # ...
+    influxdb:
+      enabled: false
+      # ...
+    doris:
+      enabled: false
+      # ...
+
+  # Real-time storage — enable only ONE backend
+  real-time:
+    memory:
+      enabled: true
+      init-size: 16
+    redis:
+      enabled: false
+      mode: single
+      address: 127.0.0.1:6379
+```
+
+## How to switch backends
+
+<Warning>
+Only one history storage backend can be enabled at a time. Setting `enabled: true` on more than one backend will cause a startup error.
+</Warning>
+
+To switch from the default DuckDB to another backend:
+
+1. Open `hertzbeat-startup/src/main/resources/application.yml` (or the deployed `application.yml`).
+2. Set `warehouse.store.duckdb.enabled` to `false`.
+3. Set `enabled: true` on the desired backend.
+4. Fill in the connection details (URL, credentials, etc.) for that backend.
+5. Restart HertzBeat.
+
+<Note>
+Historical data is not migrated when you switch backends. Metrics collected with the previous backend will no longer be visible in trend charts after the switch.
+</Note>
+
+## Data retention
+
+History backends control data retention through the `expire-time` setting. The value accepts a duration string.
+
+| Backend | Setting | Default | Example |
+|---|---|---|---|
+| DuckDB | `expire-time` | `90d` | `30d`, `180d` |
+| IoTDB | `expire-time` (milliseconds) | `7776000000` (90 days) | `-1` for never |
+| InfluxDB | `expire-time` | `30d` | `90d` |
+
+VictoriaMetrics, TDengine, GreptimeDB, QuestDB, and Doris manage retention through their own external configuration rather than through HertzBeat settings.
+
+## Real-time storage
+
+The real-time tier stores only the most recent collected sample for each metric. The default in-memory backend requires no configuration. For multi-instance or high-availability deployments, switch to the Redis backend:
+
+<Tabs>
+  <Tab title="In-memory (default)">
+    ```yaml
+    warehouse:
+      real-time:
+        memory:
+          enabled: true
+          init-size: 16
+        redis:
+          enabled: false
+    ```
+  </Tab>
+  <Tab title="Redis">
+    ```yaml
+    warehouse:
+      real-time:
+        memory:
+          enabled: false
+        redis:
+          enabled: true
+          mode: single           # single | sentinel | cluster
+          address: 127.0.0.1:6379
+          masterName: mymaster  # required in sentinel mode
+          password: 123456
+          db: 0
+    ```
+  </Tab>
+</Tabs>
+
+For detailed per-backend configuration options, see [Configuring Storage Backends](/developer/storage-tsdb).

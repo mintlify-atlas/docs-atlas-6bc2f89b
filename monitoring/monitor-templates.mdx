@@ -1,0 +1,185 @@
+---
+title: "Monitor Templates"
+description: "Learn how HertzBeat defines every monitoring type as a YAML template, understand the template schema, and find out how to import custom templates through the UI."
+---
+
+Every monitoring type in HertzBeat — from website availability checks to MySQL performance metrics — is defined as a YAML file named `app-<type>.yml`. These files live in the `hertzbeat-manager/src/main/resources/define/` directory of the server and are loaded at startup.
+
+Templates control everything about a monitor type: what configuration fields the UI renders, which protocols are used for collection, which metrics are gathered, and how raw values are transformed before storage.
+
+## Template schema
+
+A template has five top-level sections.
+
+### `category`
+
+The category the monitor belongs to, used for grouping in the UI.
+
+| Value | Description |
+|---|---|
+| `service` | Web services and application-layer checks |
+| `db` | Database monitoring |
+| `os` | Operating system monitoring |
+| `mid` | Middleware |
+| `program` | JVM and application-level monitoring |
+| `cloud-native` | Kubernetes, Docker |
+| `network` | Network devices |
+| `llm` | AI / LLM APIs |
+| `auto` | Auto-discovery (Prometheus scrape, service discovery) |
+
+### `app`
+
+The unique identifier for this monitor type (e.g., `mysql`, `linux`, `website`). This value appears in the URL, API payloads, and import/export files.
+
+### `name`
+
+Internationalized display names shown in the UI. Supports `zh-CN`, `en-US`, `ja-JP`, and other locales.
+
+### `params`
+
+The list of configuration parameters the user fills in when creating a monitor. Each param is rendered as a form field in the dashboard.
+
+| Key | Description |
+|---|---|
+| `field` | Internal key used to reference the value in metric configs via `^_^field^_^` |
+| `name` | i18n display label |
+| `type` | Input type: `host`, `number`, `text`, `password`, `boolean`, `radio`, `textarea`, `key-value` |
+| `required` | Whether the field must be filled |
+| `defaultValue` | Pre-filled default |
+| `hide` | If `true`, the field is collapsed under an Advanced section |
+| `range` | Allowed range for `number` fields (e.g., `'[0,65535]'`) |
+| `options` | List of `{label, value}` pairs for `radio` fields |
+
+### `metrics`
+
+An ordered list of **metric groups**. Each group runs one protocol call and produces a set of named fields.
+
+| Key | Description |
+|---|---|
+| `name` | Metric group identifier |
+| `i18n` | Internationalized display name for the group |
+| `priority` | Scheduling priority. `0` is the availability check; it runs first. Groups at the same priority run in parallel. |
+| `fields` | List of metric fields. Each field has `field` (name), `type` (`0`=number, `1`=string), `unit`, and `label` (whether it's a label dimension). |
+| `aliasFields` | Optional list of raw field names returned by the protocol that differ from the final metric names |
+| `calculates` | Expressions to derive final metric values from `aliasFields` (e.g., `usage=100-idle`) |
+| `units` | Unit conversion rules (e.g., `innodb_data_read=B->KB`) |
+| `protocol` | The collection protocol: `http`, `ssh`, `jdbc`, `snmp`, `jmx`, `prometheus`, etc. |
+| `<protocol>` | Protocol-specific config block. References param values with `^_^paramName^_^`. |
+
+## Example: Website monitor template
+
+The following is an abbreviated version of `app-website.yml`, showing the complete structure:
+
+```yaml
+category: service
+app: website
+name:
+  zh-CN: 网站监测
+  en-US: WEBSITE
+
+params:
+  - field: host
+    name:
+      en-US: Target Host
+    type: host
+    required: true
+
+  - field: port
+    name:
+      en-US: Port
+    type: number
+    range: '[0,65535]'
+    required: true
+    defaultValue: 80
+
+  - field: ssl
+    name:
+      en-US: HTTPS
+    type: boolean
+    required: true
+
+  - field: timeout
+    name:
+      en-US: Timeout(ms)
+    type: number
+    required: false
+    hide: true
+
+  - field: keyword
+    name:
+      en-US: Keyword
+    type: text
+    required: false
+    hide: true
+
+metrics:
+  - name: summary
+    i18n:
+      en-US: Summary
+    priority: 0
+    fields:
+      - field: responseTime
+        type: 0
+        unit: ms
+        i18n:
+          en-US: Response Time
+      - field: keyword
+        type: 0
+        i18n:
+          en-US: Keyword
+    protocol: http
+    http:
+      host: ^_^host^_^
+      port: ^_^port^_^
+      url: ^_^uri^_^
+      timeout: ^_^timeout^_^
+      method: GET
+      ssl: ^_^ssl^_^
+      parseType: website
+      keyword: ^_^keyword^_^
+
+  - name: header
+    i18n:
+      en-US: Header
+    priority: 1
+    fields:
+      - field: content_type
+        type: 1
+        i18n:
+          en-US: Content Type
+      - field: content_length
+        type: 1
+        i18n:
+          en-US: Content Length
+    protocol: http
+    http:
+      host: ^_^host^_^
+      port: ^_^port^_^
+      url: ^_^uri^_^
+      method: GET
+      ssl: ^_^ssl^_^
+      parseType: website
+```
+
+The `^_^param^_^` syntax is how templates inject user-supplied values into the protocol config at collection time. HertzBeat replaces each placeholder with the value the user provided for that param.
+
+## Importing templates via the UI
+
+You can add a custom `app-*.yml` template without restarting the server:
+
+1. Go to **Monitoring → Monitor Templates** (or the template management section in the dashboard).
+2. Click **Import Template**.
+3. Paste or upload your YAML file.
+4. HertzBeat validates and registers the template. It then appears in the **Add Monitor** category list.
+
+<Note>
+  Imported templates are stored in the database and take precedence over built-in file-based templates with the same `app` identifier.
+</Note>
+
+## Template marketplace
+
+The HertzBeat community maintains a collection of contributed templates. You can browse and download them from the [template marketplace](/developer/template-marketplace).
+
+## Creating your own template
+
+To build a custom monitoring type — for example, to monitor a proprietary internal service — see [Custom Monitor Templates](/developer/custom-template) for a complete guide covering all protocol options, field types, and expression syntax.
